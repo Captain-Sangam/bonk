@@ -11,10 +11,12 @@ Choose **Bonk this Mac** from the menu-bar paw or use your shortcut (default `�
 Settings offers three modes, fixed for the duration of a guard session:
 
 - **Classic fox** — transparent overlays with the reacting fox described below.
-- **Screen off** — opaque black on every display, so the Mac looks powered off; the fox, sounds, and Jev stay idle.
+- **Screen off** — opaque black on every display, with a fox that runs left to right along the bottom throughout the session. Input reactions, sounds, and Jev stay idle.
 - **Agents away-screen** — a minimal black screen on every display with a lock, an `AWAY` lockup, an "agents at work" pill, an animated waveform, the clock, and a "back soon" line. It lists the running processes that match the agent names configured in Settings. When a name is set in Settings, the line reads "<name> will be back soon".
 
 Input blocking and the double-Escape unlock behave identically in every mode. System trackpad gestures (Spaces swipes, Mission Control, App Exposé, Launchpad, Show Desktop and Notification Centre) are blocked for the whole guarded session, including while the unlock sheet is showing. The optional intrusion camera also applies to every mode: on a genuine failed unlock it saves one photo to `~/Pictures/Bonk/`, and the menu reports captured attempts after you unlock.
+
+The Screen off run follows the real macOS display arrangement from its left-most edge to its right-most edge at 200 points per second. At each horizontal position, the fox uses the bottom edge of the lowest display. It appears on both displays while crossing a seam, steps up or down between different bottom edges, and crosses gaps without being drawn. An external display that overhangs a lower laptop shows the fox on its exposed left and right spans; a display fully above another shows no fox. After leaving the right edge, the fox waits two seconds off-screen before the next lap. Reduce Motion replaces the run with a still sleeping fox at the left-most span. Display changes preserve the session clock and black cover; the fox may jump once to match the new arrangement.
 
 ## Guarded behavior
 
