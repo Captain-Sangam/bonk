@@ -2,9 +2,11 @@ import Foundation
 
 /// The lower edge of the real display arrangement, in global screen coordinates.
 public struct FoxRunPath: Sendable {
-    public static let speed: CGFloat = 200
+    public static let speed: CGFloat = 400
     public static let foxWidth: CGFloat = 138
-    public static let cycleDistance: CGFloat = 100
+    /// Travel per eight-frame loop, matched to the art so it does not skate. The rover's wheels
+    /// turn once per loop: 2 pi x 94.75 px rolling radius, of a 616 px frame drawn at 138 pt.
+    public static let cycleDistance: CGFloat = 133
     public static let frameCount = 8
     public static let pauseDuration: TimeInterval = 2
 
@@ -14,15 +16,9 @@ public struct FoxRunPath: Sendable {
         public let maxX: CGFloat
     }
 
-    public struct RestingPoint: Equatable, Sendable {
-        public let screenIndex: Int
-        public let position: CGPoint
-    }
-
     public let spans: [Span]
     public let extent: CGFloat
     public let travelDuration: TimeInterval
-    public let restingPoint: RestingPoint?
 
     public var lapPeriod: TimeInterval { travelDuration + Self.pauseDuration }
 
@@ -49,14 +45,9 @@ public struct FoxRunPath: Sendable {
         if let first = spans.first, let last = spans.last {
             extent = last.maxX - first.minX
             travelDuration = TimeInterval((extent + Self.foxWidth) / Self.speed)
-            restingPoint = RestingPoint(
-                screenIndex: first.screenIndex,
-                position: CGPoint(x: first.minX, y: frames[first.screenIndex].minY)
-            )
         } else {
             extent = 0
             travelDuration = 0
-            restingPoint = nil
         }
     }
 
@@ -78,9 +69,15 @@ public struct FoxRunPath: Sendable {
         }
     }
 
-    public static func frameIndex(elapsed: TimeInterval) -> Int {
-        let cycleDuration = TimeInterval(cycleDistance / speed)
-        let phase = max(0, elapsed).truncatingRemainder(dividingBy: cycleDuration)
-        return Int(phase / cycleDuration * Double(frameCount))
+    /// Always in `0..<frameCount`, whatever the constants; frame 0 when they make no sense.
+    public static func frameIndex(
+        elapsed: TimeInterval,
+        speed: CGFloat = FoxRunPath.speed,
+        cycleDistance: CGFloat = FoxRunPath.cycleDistance
+    ) -> Int {
+        let cycles = max(0, elapsed) * Double(speed / cycleDistance)
+        guard cycles.isFinite, cycles >= 0 else { return 0 }
+        let index = Int((cycles - cycles.rounded(.down)) * Double(frameCount))
+        return min(max(index, 0), frameCount - 1)
     }
 }

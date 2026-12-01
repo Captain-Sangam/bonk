@@ -89,23 +89,23 @@ public final class OverlayManager: OverlayManaging {
                 )
                 window = BonkOverlayWindow(screen: screen, opaque: false, rootView: view)
             case .screenOff:
-                let view = ZStack {
-                    Color.black.ignoresSafeArea()
-                    if let sessionStartedAt {
-                        FoxRunView(
-                            path: runPath,
-                            screenIndex: index,
-                            screenFrame: screen.frame,
-                            sessionStartedAt: sessionStartedAt
-                        )
-                    }
-                }
-                window = BonkOverlayWindow(screen: screen, opaque: true, rootView: view)
+                window = BonkOverlayWindow(screen: screen, opaque: true, rootView: Color.black.ignoresSafeArea())
             case .agents:
                 let view = AwayScreenView(
                     monitor: agentMonitor ?? AgentMonitor(patterns: agentPatterns()),
                     name: awayName()
                 )
+                .overlay {
+                    if let sessionStartedAt {
+                        FoxRunView(
+                            path: runPath,
+                            screenIndex: index,
+                            screenFrame: screen.frame,
+                            sessionStartedAt: sessionStartedAt,
+                            frames: BonkBrandAssets.runnerFrames
+                        )
+                    }
+                }
                 window = BonkOverlayWindow(screen: screen, opaque: true, rootView: view)
             }
             window.setCapturingInput(isCapturingInput)

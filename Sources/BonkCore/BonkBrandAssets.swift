@@ -4,14 +4,19 @@ import SwiftUI
 public enum BonkBrandAssets {
     public static let foxLogo = loadImage(named: "bonk-fox-logo")
     public static let appIcon = loadImage(named: "bonk-app-icon")
-    public static let foxRun = loadImage(named: "bonk-fox-run")
+    public static let runner = loadImage(named: "bonk-runner")
+    /// The agents-screen runner's frames; empty when the art is missing or malformed.
+    static let runnerFrames: [NSImage] = runner?
+        .cgImage(forProposedRect: nil, context: nil, hints: nil)
+        .flatMap(runFrames(from:))?
+        .map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) } ?? []
     public static let menuBarLogo: NSImage? = {
         guard let image = foxLogo?.copy() as? NSImage else { return nil }
         image.size = NSSize(width: 18, height: 18)
         return image
     }()
 
-    /// Crops the production run sheet in row-major order, excluding cell margins.
+    /// Crops the runner sheet (4x2 cells) in row-major order, excluding cell margins.
     public static func runFrames(from image: CGImage) -> [CGImage]? {
         guard image.width == image.height * 2,
               image.width / 4 > 24,

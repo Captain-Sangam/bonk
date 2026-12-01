@@ -81,6 +81,7 @@ struct AwayScreenView: View {
     @ObservedObject var monitor: AgentMonitor
     let name: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pinnedRenderDate) private var pinnedRenderDate
 
     @State private var now = Date()
     private let clock = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
@@ -170,7 +171,7 @@ struct AwayScreenView: View {
     private var waveform: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
             Canvas { context, size in
-                let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+                let t = reduceMotion ? 0 : (pinnedRenderDate ?? timeline.date).timeIntervalSinceReferenceDate
                 let path = Self.wavePath(size: size, t: t)
                 var glow = context
                 glow.addFilter(.blur(radius: 6))

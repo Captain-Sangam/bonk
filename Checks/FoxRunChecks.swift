@@ -8,7 +8,7 @@ enum FoxRunChecks {
         try timing()
         try cropping()
         try bundledRunArt()
-        print("Fox run checks passed: display spans, seams, gaps, resting point, timing, cropping, bundled run art")
+        print("Fox run checks passed: display spans, seams, gaps, timing, frame index safety, cropping, bundled runner art")
     }
 
     private static func pathGeometry() throws {
@@ -20,7 +20,6 @@ enum FoxRunChecks {
         try require(unordered.globalX(elapsed: 0) == -1_138, "Run must start left of the leftmost display")
         try require(unordered.overlaps(screenIndex: 1, globalX: -1_130), "Leftmost display must be reached first")
         try require(!unordered.overlaps(screenIndex: 0, globalX: -1_130), "Primary display must not run first")
-        try require(unordered.restingPoint?.screenIndex == 1 && unordered.restingPoint?.position == CGPoint(x: -1_000, y: 100), "Rest must use the leftmost span")
 
         let overhang = FoxRunPath(frames: [
             CGRect(x: -560, y: 900, width: 2_560, height: 1_440),
@@ -29,7 +28,7 @@ enum FoxRunChecks {
         try require(overhang.spans.map(\.screenIndex) == [0, 1, 0], "External overhang ownership is wrong")
         try require(overhang.spans.map(\.minX) == [-560, 0, 1_440] && overhang.spans.map(\.maxX) == [0, 1_440, 2_000], "External/laptop span bounds are wrong")
         try require(overhang.spans(for: 0).count == 2, "Overhanging display needs two masks")
-        try require(abs((overhang.globalX(elapsed: overhang.travelDuration - 0.001) ?? 0) - 1_999.8) < 0.0001, "Run must end at the external's right edge")
+        try require(abs((overhang.globalX(elapsed: overhang.travelDuration - 0.001) ?? 0) - (2_000 - 0.001 * FoxRunPath.speed)) < 0.0001, "Run must end at the external's right edge")
 
         let stacked = FoxRunPath(frames: [
             CGRect(x: 0, y: 900, width: 1_440, height: 900),
@@ -50,21 +49,30 @@ enum FoxRunChecks {
             CGRect(x: 1_000, y: 0, width: 500, height: 600)
         ])
         let gapTime = TimeInterval((600 + FoxRunPath.foxWidth) / FoxRunPath.speed)
-        try require(abs((gap.globalX(elapsed: gapTime) ?? 0) - 600) < 0.0001 && abs((gap.globalX(elapsed: gapTime + 0.5) ?? 0) - 700) < 0.0001, "Gap must be crossed at 200 points/second")
+        try require(abs((gap.globalX(elapsed: gapTime) ?? 0) - 600) < 0.0001 && abs((gap.globalX(elapsed: gapTime + 0.25) ?? 0) - (600 + 0.25 * FoxRunPath.speed)) < 0.0001, "Gap must be crossed at the run speed")
         try require(!gap.overlaps(screenIndex: 0, globalX: 600) && !gap.overlaps(screenIndex: 1, globalX: 600), "Gap must have no owner")
 
         for empty in [FoxRunPath(frames: []), FoxRunPath(frames: [CGRect(x: 0, y: 0, width: 0, height: 900)])] {
-            try require(empty.spans.isEmpty && empty.extent == 0 && empty.globalX(elapsed: 0) == nil && empty.restingPoint == nil && empty.lapPeriod > 0, "Empty and zero-extent layouts must be safe")
+            try require(empty.spans.isEmpty && empty.extent == 0 && empty.globalX(elapsed: 0) == nil && empty.lapPeriod > 0, "Empty and zero-extent layouts must be safe")
         }
     }
 
     private static func timing() throws {
         let path = FoxRunPath(frames: [CGRect(x: 0, y: 0, width: 1_000, height: 800)])
-        try require(path.lapPeriod == (1_000 + 138) / 200.0 + 2, "Lap period is wrong")
+        try require(FoxRunPath.speed >= 400, "The runner must stay at least twice the original 200 points/second")
+        try require(abs(path.lapPeriod - (Double((1_000 + 138) / FoxRunPath.speed) + 2)) < 0.000001, "Lap period is wrong")
         try require(path.globalX(elapsed: path.travelDuration) == nil && path.globalX(elapsed: path.lapPeriod - 0.001) == nil, "Last two seconds must be off-screen")
         try require(path.globalX(elapsed: path.lapPeriod) == -138, "Next lap must restart off-screen")
+        let step = Double(FoxRunPath.cycleDistance / FoxRunPath.speed) / 8
         for frame in 0..<16 {
-            try require(FoxRunPath.frameIndex(elapsed: Double(frame) * 12.5 / 200) == frame % 8, "Run frame must advance per 12.5 points and wrap at eight")
+            try require(FoxRunPath.frameIndex(elapsed: (Double(frame) + 0.5) * step) == frame % 8, "Run frame must advance once per eighth of the stride and wrap at eight")
+        }
+        // Any constants, sane or not, stay in range and never trap.
+        for (speed, distance) in [(333.0, 77.0), (200.0, 100.0), (1.0, 1_000.0), (400.0, 0.0), (0.0, 0.0), (-50.0, 200.0), (.infinity, 200.0)] {
+            for elapsed in [0, 0.1, 1.234, 59.99, 1e9, -3, .nan, .infinity] {
+                let index = FoxRunPath.frameIndex(elapsed: elapsed, speed: CGFloat(speed), cycleDistance: CGFloat(distance))
+                try require((0..<FoxRunPath.frameCount).contains(index), "Frame index must stay in range for speed \(speed), stride \(distance), elapsed \(elapsed)")
+            }
         }
     }
 
@@ -94,12 +102,13 @@ enum FoxRunChecks {
     }
 
     private static func bundledRunArt() throws {
-        guard let image = BonkBrandAssets.foxRun?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            throw Failure.failed("Bundled run image could not be loaded")
+        guard let image = BonkBrandAssets.runner?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            throw Failure.failed("Bundled runner image could not be loaded")
         }
-        try require(image.width == 1_280 && image.height == 640, "Run sheet must be 1280 by 640 pixels, regardless of DPI")
-        try require([CGImageAlphaInfo.first, .last, .premultipliedFirst, .premultipliedLast].contains(image.alphaInfo), "Run sheet must have an alpha channel")
-        try require(BonkBrandAssets.runFrames(from: image)?.count == 8, "Production cropper must return eight bundled run frames")
+        // 640-pixel cells: the 616-pixel crop is over twice the 138-point draw on Retina.
+        try require(image.width == 2_560 && image.height == 1_280, "Runner sheet must be 2560 by 1280 pixels, regardless of DPI")
+        try require([CGImageAlphaInfo.first, .last, .premultipliedFirst, .premultipliedLast].contains(image.alphaInfo), "Runner sheet must have an alpha channel")
+        try require(BonkBrandAssets.runFrames(from: image)?.count == 8, "Production cropper must return eight bundled runner frames")
     }
 
     private static func syntheticSheet(width: Int, height: Int, colors: [[UInt8]]) throws -> CGImage {

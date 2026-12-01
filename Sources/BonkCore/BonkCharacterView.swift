@@ -17,7 +17,7 @@ public struct BonkCharacterView: View {
                 : 1
 
             ZStack {
-                if let sprite = BonkFoxSpriteAtlas.shared.sprite(for: presentation.state, elapsed: elapsed) {
+                if let sprite = BonkFoxSpriteAtlas.shared.sprite(for: presentation.state) {
                     BonkFoxSpriteDrawing(
                         sprite: sprite,
                         presentation: presentation,
@@ -118,22 +118,13 @@ private final class BonkFoxSpriteAtlas {
 
     private let sourceImage: CGImage?
     private var cache: [Int: NSImage] = [:]
-    // Separate storage keeps run-frame indices independent of classic atlas keys.
-    private let runFrames: [NSImage]?
 
     private init() {
         sourceImage = BonkBrandAssets.loadImage(named: "bonk-fox-spritesheet")?
             .cgImage(forProposedRect: nil, context: nil, hints: nil)
-        runFrames = BonkBrandAssets.foxRun?
-            .cgImage(forProposedRect: nil, context: nil, hints: nil)
-            .flatMap { BonkBrandAssets.runFrames(from: $0) }?
-            .map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
     }
 
-    func sprite(for state: CharacterState, elapsed: TimeInterval) -> NSImage? {
-        if state == .run, let runFrames {
-            return runFrames[FoxRunPath.frameIndex(elapsed: elapsed)]
-        }
+    func sprite(for state: CharacterState) -> NSImage? {
         let index = spriteIndex(for: state)
         if let cached = cache[index] { return cached }
         guard let sourceImage else { return nil }
