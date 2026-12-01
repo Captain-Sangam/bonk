@@ -4,39 +4,14 @@ import SwiftUI
 public enum BonkBrandAssets {
     public static let foxLogo = loadImage(named: "bonk-fox-logo")
     public static let appIcon = loadImage(named: "bonk-app-icon")
-    public static let runner = loadImage(named: "bonk-runner")
-    /// The agents-screen runner's frames; empty when the art is missing or malformed.
-    static let runnerFrames: [NSImage] = runner?
-        .cgImage(forProposedRect: nil, context: nil, hints: nil)
-        .flatMap(runFrames(from:))?
-        .map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) } ?? []
+    /// The agents-screen whale, as two layers: the body, and the near flipper that paddles on its own.
+    public static let whaleBody = loadImage(named: "bonk-whale-body")
+    public static let whaleFin = loadImage(named: "bonk-whale-fin")
     public static let menuBarLogo: NSImage? = {
         guard let image = foxLogo?.copy() as? NSImage else { return nil }
         image.size = NSSize(width: 18, height: 18)
         return image
     }()
-
-    /// Crops the runner sheet (4x2 cells) in row-major order, excluding cell margins.
-    public static func runFrames(from image: CGImage) -> [CGImage]? {
-        guard image.width == image.height * 2,
-              image.width / 4 > 24,
-              image.height / 2 > 24
-        else { return nil }
-
-        var frames: [CGImage] = []
-        for index in 0..<FoxRunPath.frameCount {
-            let column = index % 4
-            let row = index / 4
-            let x0 = (Double(column) * Double(image.width) / 4).rounded()
-            let x1 = (Double(column + 1) * Double(image.width) / 4).rounded()
-            let y0 = (Double(row) * Double(image.height) / 2).rounded()
-            let y1 = (Double(row + 1) * Double(image.height) / 2).rounded()
-            let rect = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).insetBy(dx: 12, dy: 12)
-            guard let frame = image.cropping(to: rect) else { return nil }
-            frames.append(frame)
-        }
-        return frames
-    }
 
     static func loadImage(named name: String) -> NSImage? {
         let packagedBundleURL = Bundle.main.resourceURL?
