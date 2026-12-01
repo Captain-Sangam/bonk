@@ -4,19 +4,46 @@ import SwiftUI
 public enum BonkBrandAssets {
     public static let foxLogo = loadImage(named: "bonk-fox-logo")
     public static let appIcon = loadImage(named: "bonk-app-icon")
+    public static let foxRun = loadImage(named: "bonk-fox-run")
     public static let menuBarLogo: NSImage? = {
         guard let image = foxLogo?.copy() as? NSImage else { return nil }
         image.size = NSSize(width: 18, height: 18)
         return image
     }()
 
-    private static func loadImage(named name: String) -> NSImage? {
-        let packagedURL = Bundle.main.resourceURL?
+    /// Crops the production run sheet in row-major order, excluding cell margins.
+    public static func runFrames(from image: CGImage) -> [CGImage]? {
+        guard image.width == image.height * 2,
+              image.width / 4 > 24,
+              image.height / 2 > 24
+        else { return nil }
+
+        var frames: [CGImage] = []
+        for index in 0..<FoxRunPath.frameCount {
+            let column = index % 4
+            let row = index / 4
+            let x0 = (Double(column) * Double(image.width) / 4).rounded()
+            let x1 = (Double(column + 1) * Double(image.width) / 4).rounded()
+            let y0 = (Double(row) * Double(image.height) / 2).rounded()
+            let y1 = (Double(row + 1) * Double(image.height) / 2).rounded()
+            let rect = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).insetBy(dx: 12, dy: 12)
+            guard let frame = image.cropping(to: rect) else { return nil }
+            frames.append(frame)
+        }
+        return frames
+    }
+
+    static func loadImage(named name: String) -> NSImage? {
+        let packagedBundleURL = Bundle.main.resourceURL?
             .appendingPathComponent("Bonk_BonkCore.bundle", isDirectory: true)
-            .appendingPathComponent("\(name).png")
         let resourceURL: URL?
-        if let packagedURL, FileManager.default.fileExists(atPath: packagedURL.path) {
-            resourceURL = packagedURL
+        var isDirectory: ObjCBool = false
+        if let packagedBundleURL,
+           FileManager.default.fileExists(atPath: packagedBundleURL.path, isDirectory: &isDirectory),
+           isDirectory.boolValue {
+            // A packaged app may have no SwiftPM build directory. Do not invoke
+            // Bundle.module's fatal accessor when an optional PNG is absent.
+            resourceURL = Bundle(url: packagedBundleURL)?.url(forResource: name, withExtension: "png")
         } else {
             resourceURL = Bundle.module.url(forResource: name, withExtension: "png")
         }

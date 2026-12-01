@@ -17,7 +17,7 @@ public struct BonkCharacterView: View {
                 : 1
 
             ZStack {
-                if let sprite = BonkFoxSpriteAtlas.shared.sprite(for: presentation.state) {
+                if let sprite = BonkFoxSpriteAtlas.shared.sprite(for: presentation.state, elapsed: elapsed) {
                     BonkFoxSpriteDrawing(
                         sprite: sprite,
                         presentation: presentation,
@@ -118,28 +118,22 @@ private final class BonkFoxSpriteAtlas {
 
     private let sourceImage: CGImage?
     private var cache: [Int: NSImage] = [:]
+    // Separate storage keeps run-frame indices independent of classic atlas keys.
+    private let runFrames: [NSImage]?
 
     private init() {
-        let packagedURL = Bundle.main.resourceURL?
-            .appendingPathComponent("Bonk_BonkCore.bundle", isDirectory: true)
-            .appendingPathComponent("bonk-fox-spritesheet.png")
-        let url: URL?
-        if let packagedURL, FileManager.default.fileExists(atPath: packagedURL.path) {
-            url = packagedURL
-        } else {
-            url = Bundle.module.url(forResource: "bonk-fox-spritesheet", withExtension: "png")
-        }
-
-        guard let url,
-              let image = NSImage(contentsOf: url)
-        else {
-            sourceImage = nil
-            return
-        }
-        sourceImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        sourceImage = BonkBrandAssets.loadImage(named: "bonk-fox-spritesheet")?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil)
+        runFrames = BonkBrandAssets.foxRun?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil)
+            .flatMap { BonkBrandAssets.runFrames(from: $0) }?
+            .map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
     }
 
-    func sprite(for state: CharacterState) -> NSImage? {
+    func sprite(for state: CharacterState, elapsed: TimeInterval) -> NSImage? {
+        if state == .run, let runFrames {
+            return runFrames[FoxRunPath.frameIndex(elapsed: elapsed)]
+        }
         let index = spriteIndex(for: state)
         if let cached = cache[index] { return cached }
         guard let sourceImage else { return nil }
