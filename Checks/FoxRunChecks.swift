@@ -7,7 +7,8 @@ enum FoxRunChecks {
         try pathGeometry()
         try timing()
         try cropping()
-        print("Fox run checks passed: display spans, seams, gaps, resting point, timing, cropping")
+        try bundledRunArt()
+        print("Fox run checks passed: display spans, seams, gaps, resting point, timing, cropping, bundled run art")
     }
 
     private static func pathGeometry() throws {
@@ -90,6 +91,15 @@ enum FoxRunChecks {
         let tooSmall = try syntheticSheet(width: 96, height: 48, colors: colors)
         try require(BonkBrandAssets.runFrames(from: square) == nil, "Square run sheet must fail safely")
         try require(BonkBrandAssets.runFrames(from: tooSmall) == nil, "Run cells too small for the inset must fail safely")
+    }
+
+    private static func bundledRunArt() throws {
+        guard let image = BonkBrandAssets.foxRun?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            throw Failure.failed("Bundled run image could not be loaded")
+        }
+        try require(image.width == 1_280 && image.height == 640, "Run sheet must be 1280 by 640 pixels, regardless of DPI")
+        try require([CGImageAlphaInfo.first, .last, .premultipliedFirst, .premultipliedLast].contains(image.alphaInfo), "Run sheet must have an alpha channel")
+        try require(BonkBrandAssets.runFrames(from: image)?.count == 8, "Production cropper must return eight bundled run frames")
     }
 
     private static func syntheticSheet(width: Int, height: Int, colors: [[UInt8]]) throws -> CGImage {
