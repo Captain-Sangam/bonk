@@ -10,6 +10,7 @@ public final class OverlayManager: OverlayManaging {
     private var isActive = false
     private var isCapturingInput = false
     private var mode: BonkMode = .classic
+    private var sessionStartedAt: TimeInterval?
     private var agentMonitor: AgentMonitor?
     private let agentPatterns: () -> [String]
     private let awayName: () -> String
@@ -32,6 +33,7 @@ public final class OverlayManager: OverlayManaging {
             throw BonkError.overlayUnavailable("No connected display was available.")
         }
         self.mode = mode
+        sessionStartedAt = Date.timeIntervalSinceReferenceDate
         isActive = true
         if mode == .agents {
             let monitor = AgentMonitor(patterns: agentPatterns())
@@ -51,6 +53,7 @@ public final class OverlayManager: OverlayManaging {
 
     public func hide() {
         isActive = false
+        sessionStartedAt = nil
         isCapturingInput = false
         displayObserver = nil
         agentMonitor?.stop()
@@ -73,6 +76,7 @@ public final class OverlayManager: OverlayManaging {
         // Build the new windows BEFORE closing the old ones, so the desktop never
         // flashes through during a monitor hot-plug (important for screen-off mode).
         var newWindows: [BonkOverlayWindow] = []
+        let runPath = FoxRunPath(frames: screens.map(\.frame))
         for (index, screen) in screens.enumerated() {
             let number = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue
             let window: BonkOverlayWindow
@@ -85,7 +89,18 @@ public final class OverlayManager: OverlayManaging {
                 )
                 window = BonkOverlayWindow(screen: screen, opaque: false, rootView: view)
             case .screenOff:
-                window = BonkOverlayWindow(screen: screen, opaque: true, rootView: Color.black.ignoresSafeArea())
+                let view = ZStack {
+                    Color.black.ignoresSafeArea()
+                    if let sessionStartedAt {
+                        FoxRunView(
+                            path: runPath,
+                            screenIndex: index,
+                            screenFrame: screen.frame,
+                            sessionStartedAt: sessionStartedAt
+                        )
+                    }
+                }
+                window = BonkOverlayWindow(screen: screen, opaque: true, rootView: view)
             case .agents:
                 let view = AwayScreenView(
                     monitor: agentMonitor ?? AgentMonitor(patterns: agentPatterns()),
