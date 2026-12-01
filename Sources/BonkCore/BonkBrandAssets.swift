@@ -4,9 +4,6 @@ import SwiftUI
 public enum BonkBrandAssets {
     public static let foxLogo = loadImage(named: "bonk-fox-logo")
     public static let appIcon = loadImage(named: "bonk-app-icon")
-    /// The agents-screen whale, as two layers: the body, and the near flipper that paddles on its own.
-    public static let whaleBody = loadImage(named: "bonk-whale-body")
-    public static let whaleFin = loadImage(named: "bonk-whale-fin")
     public static let menuBarLogo: NSImage? = {
         guard let image = foxLogo?.copy() as? NSImage else { return nil }
         image.size = NSSize(width: 18, height: 18)
