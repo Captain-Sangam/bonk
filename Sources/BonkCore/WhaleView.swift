@@ -95,7 +95,7 @@ struct WhaleView: View {
                              with: .color(accent.opacity(0.4 * (1 - ring))), lineWidth: 1)
             }
             for i in 0..<64 {
-                let r = { (salt: Int) in WhalePath.unit(path.seed, splash.cycle, 100 + i * 8 + salt) }
+                let r = { (salt: Int) in WhalePath.unit(path.seed, splash.slot, 100 + i * 8 + salt) }
                 let t = age - 0.18 * r(0)
                 guard t > 0, t < 1.9 else { continue }
                 let angle = (r(1) - 0.5) * 2.1
@@ -123,7 +123,7 @@ struct WhaleView: View {
         glass.drawLayer { layer in
             let count = 24 + Int(size.width * size.height / 60_000)
             for i in 0..<count {
-                let r = { (salt: Int) in WhalePath.unit(path.seed, splash.cycle, 1_000 + screenIndex * 4_096 + i * 8 + salt) }
+                let r = { (salt: Int) in WhalePath.unit(path.seed, splash.slot, 1_000 + screenIndex * 4_096 + i * 8 + salt) }
                 let t = age - 0.35 * r(0)
                 guard t > 0 else { continue }
                 let fade = 1 - WhalePath.smooth(1.8, 3.0, t)

@@ -3,22 +3,23 @@ import Foundation
 /// The agents-screen whale's swim as one path in global screen coordinates (y up), with its pose,
 /// breaches and splashes as pure functions of the session clock. Every display's window computes
 /// the same answer independently and draws the part that falls inside its own frame, like one
-/// real object seen through several windows. Nothing differs per window.
+/// real object seen through several windows. Nothing differs per window. The whale is always
+/// there: it loops right along the near leg, turns in 3D, and swims back left along the far leg.
 public struct WhalePath: Sendable {
     /// Drawn length, fluke tip to snout.
-    public static let length: CGFloat = 423
-    public static let speed: CGFloat = 120
+    public static let length: CGFloat = 846
+    public static let speed: CGFloat = 140
     /// The camera looks down slightly, so the back, the flukes and the far side of a turn read in 3D.
     public static let elevation = 0.24
-    /// One appearance and the quiet time in the deep after it.
-    public static let cycle: TimeInterval = 64
-    public static let riseDuration: TimeInterval = 3.5
-    public static let diveDuration: TimeInterval = 4
-    public static let deepScale = 0.45
-    public static let deepDrop: CGFloat = 260
-    public static let strokeRate = 0.375             // tail strokes per second
-    public static let breachChance = 0.45            // per appearance
-    public static let breachDuration: TimeInterval = 4.4
+    /// The whale fades in over the first seconds of a session.
+    public static let fadeIn: TimeInterval = 2
+    public static let strokeRate = 0.3               // tail strokes per second
+    /// Breaches are scheduled per time slot: at most one per slot, with this chance.
+    public static let breachSlot: TimeInterval = 45
+    public static let breachChance = 0.5
+    public static let breachDuration: TimeInterval = 5
+    /// Highest nose-up angle in a breach, which with the lift sets how much room it needs above.
+    public static let breachPitch = 0.8
     public static let crashPoint = 0.68              // fraction of the breach when it lands
     public static let splashDuration: TimeInterval = 3.4
 
@@ -41,8 +42,6 @@ public struct WhalePath: Sendable {
         /// Nose-up angle and roll about the long axis (pi is on its back).
         public var pitch: Double
         public var roll: Double
-        /// Smaller in the deep.
-        public var scale: Double
         public var brightness: Double
         /// Body-wave phase in radians, and its amplitude scale.
         public var stroke: Double
@@ -50,7 +49,7 @@ public struct WhalePath: Sendable {
     }
 
     public struct Splash: Equatable, Sendable {
-        public let cycle: Int
+        public let slot: Int
         public let age: TimeInterval
         public let point: CGPoint
     }
@@ -65,7 +64,10 @@ public struct WhalePath: Sendable {
     public let straight: CGFloat
     /// Screen-space height of the lane when every display shares a band; nil when they do not.
     public let sharedLane: CGFloat?
-    private let laneJitter: CGFloat
+    /// How far the lane drifts up and down over minutes, within the band.
+    private let laneSway: CGFloat
+    /// How high a breach lifts the whale, so the leap stays below the lowest top edge; 0 means no breaches.
+    public let leapLift: CGFloat
 
     public var loopLength: CGFloat { 2 * straight + 2 * .pi * turnRadius }
 
@@ -91,15 +93,39 @@ public struct WhalePath: Sendable {
         }
         self.spans = spans
         let minX = spans.first?.minX ?? 0, maxX = spans.last?.maxX ?? 0
-        leftLimit = minX + 0.36 * Self.length
-        rightLimit = max(leftLimit, maxX - 0.36 * Self.length)
-        turnRadius = min(160, max(40, (rightLimit - leftLimit) / 5))
+        let length = Self.length
+        leftLimit = minX + 0.36 * length
+        rightLimit = max(leftLimit, maxX - 0.36 * length)
+        turnRadius = min(0.38 * length, max(40, (rightLimit - leftLimit) / 5))
         straight = max(0, rightLimit - leftLimit - 2 * turnRadius)
-        // One band every display along the path shares, clear of the whale above and below.
-        let low = spans.map { $0.minY + 110 }.max() ?? 0
-        let high = spans.map { $0.maxY - 190 }.min() ?? 0
-        sharedLane = high > low ? low + 0.42 * (high - low) : nil
-        laneJitter = high > low ? min(140, (high - low) / 3) : 0
+        // Room the whale needs around its lane: flippers hang about 0.2 lengths below the centre and
+        // the back rises about 0.14 above; the far leg sits higher and the near leg lower by r sin e.
+        let legs = turnRadius * CGFloat(sin(Self.elevation)) + 0.02 * length + 20
+        let below = 0.2 * length + legs, above = 0.14 * length + legs
+        let leapReach = 0.5 * length * CGFloat(sin(Self.breachPitch)) + 70   // snout above centre at the apex, with headroom
+        let wantedLift = 0.24 * length
+        // One band every display along the path shares: low enough to leave room for the leap.
+        let low = spans.map { $0.minY + below }.max() ?? 0
+        let top = spans.map(\.maxY).min() ?? 0
+        let high = min(top - above, top - leapReach - wantedLift)
+        if high > low {
+            sharedLane = (low + high) / 2
+            laneSway = 0.3 * (high - low)
+        } else if top - above > low {
+            sharedLane = low          // no room for a full leap: keep the swim inside, lift less
+            laneSway = 0
+        } else {
+            sharedLane = nil
+            laneSway = 0
+        }
+        // The leap rises as far as the lowest top edge allows, up to a quarter of a length.
+        let lift: CGFloat
+        if let lane = sharedLane {
+            lift = top - (lane + laneSway) - leapReach
+        } else {
+            lift = spans.map { $0.maxY - ($0.minY + $0.maxY) / 2 + 40 - leapReach }.min() ?? 0
+        }
+        leapLift = min(wantedLift, max(0, lift)) >= 0.08 * length ? min(wantedLift, max(0, lift)) : 0
     }
 
     // MARK: Path
@@ -147,28 +173,23 @@ public struct WhalePath: Sendable {
         return d < straight || (d >= straight + .pi * turnRadius && d < 2 * straight + .pi * turnRadius)
     }
 
-    // MARK: Appearances
+    // MARK: Swim and breaches
 
-    /// Seconds the whale stays up in this cycle, between rising and diving.
-    public func visibleDuration(cycle: Int) -> TimeInterval { 26 + 12 * Self.unit(seed, cycle, 1) }
-
-    /// Loop distance where this appearance starts, always on a straight leg.
-    func startDistance(cycle: Int) -> CGFloat {
-        let room = max(0, straight - CGFloat(Self.riseDuration) * Self.speed)
-        let far = Self.unit(seed, cycle, 2) < 0.5
-        return (far ? straight + .pi * turnRadius : 0) + room * CGFloat(Self.unit(seed, cycle, 3))
+    /// Loop distance at the session start: somewhere on a straight leg, seeded per session.
+    var startDistance: CGFloat {
+        let far = Self.unit(seed, 0, 2) < 0.5
+        return (far ? straight + .pi * turnRadius : 0) + straight * CGFloat(Self.unit(seed, 0, 3))
     }
 
-    /// Seconds into the cycle at which a breach starts, if this appearance has one. It always
-    /// happens on a straight leg, while the whale is fully up.
-    public func breachStart(cycle: Int) -> TimeInterval? {
-        guard !spans.isEmpty, Self.unit(seed, cycle, 9) < Self.breachChance else { return nil }
-        let room = visibleDuration(cycle: cycle) - Self.breachDuration - 3
-        guard room > 0 else { return nil }
-        let start = startDistance(cycle: cycle)
+    /// Session time at which this slot's breach starts, if it has one. A breach always happens on
+    /// a straight leg and fits inside its slot.
+    public func breachStart(slot: Int) -> TimeInterval? {
+        guard !spans.isEmpty, leapLift > 0, Self.unit(seed, slot, 9) < Self.breachChance else { return nil }
+        let room = Self.breachSlot - Self.breachDuration - 4
         for attempt in 0..<6 {
-            let t = Self.riseDuration + 1.5 + room * Self.unit(seed, cycle, 10 + attempt)
-            let a = start + Self.speed * CGFloat(t), b = start + Self.speed * CGFloat(t + Self.breachDuration)
+            let t = Double(slot) * Self.breachSlot + 2 + room * Self.unit(seed, slot, 10 + attempt)
+            guard t > Self.fadeIn + 2 else { continue }
+            let a = startDistance + Self.speed * CGFloat(t), b = startDistance + Self.speed * CGFloat(t + Self.breachDuration)
             if isStraight(a), isStraight(b), onLoop(a).z == onLoop(b).z { return t }
         }
         return nil
@@ -176,53 +197,36 @@ public struct WhalePath: Sendable {
 
     public func pose(elapsed: TimeInterval) -> Pose? {
         guard !spans.isEmpty, elapsed >= 0 else { return nil }
-        let k = Int((elapsed / Self.cycle).rounded(.down))
-        let c = elapsed - Double(k) * Self.cycle
-        let up = Self.riseDuration, down = up + visibleDuration(cycle: k)
-        guard c < down + Self.diveDuration else { return nil }  // in the deep
-
-        let place = onLoop(startDistance(cycle: k) + Self.speed * CGFloat(c))
+        let place = onLoop(startDistance + Self.speed * CGFloat(elapsed))
         let e = Self.elevation
         let swell = 2 * Double.pi * elapsed / 8
-        let laneY = lane(at: place.x) + CGFloat(Self.unit(seed, k, 4) - 0.5) * laneJitter
+        let drift = laneSway * CGFloat(sin(2 * .pi * elapsed / 173 + Self.unit(seed, 0, 4) * 6.28))
+        let laneY = lane(at: place.x) + drift
         var pose = Pose(
             x: place.x,
-            y: (laneY - turnRadius * CGFloat(sin(e))) / CGFloat(cos(e)) + 14 * CGFloat(sin(swell)),
+            y: (laneY - turnRadius * CGFloat(sin(e))) / CGFloat(cos(e)) + 0.02 * Self.length * CGFloat(sin(swell)),
             z: place.z,
             yaw: place.yaw,
             pitch: 0.035 * cos(swell),
             roll: 0.06 * sin(swell + 1),
-            scale: 1,
-            brightness: 0.68,
+            brightness: 0.68 * Self.smooth(0, Self.fadeIn, elapsed),
             stroke: 2 * Double.pi * Self.strokeRate * elapsed,
             vigour: 1
         )
-        if c < up {  // rising out of the deep
-            let q = Self.smooth(0, 1, c / up)
-            pose.scale = Self.deepScale + (1 - Self.deepScale) * q
-            pose.brightness *= q
-            pose.y -= Self.deepDrop * CGFloat((1 - q) * (1 - q))
-            pose.pitch += 0.35 * (1 - q)
-        } else if c > down {  // diving into the deep
-            let q = Self.smooth(0, 1, (c - down) / Self.diveDuration)
-            pose.scale = 1 - (1 - Self.deepScale) * q
-            pose.brightness *= 1 - q
-            pose.y -= Self.deepDrop * CGFloat(q * q)
-            pose.pitch -= 0.45 * Self.smooth(0, 0.4, q)
-        }
-        if let start = breachStart(cycle: k), c >= start, c < start + Self.breachDuration {
-            let b = (c - start) / Self.breachDuration
+        let slot = Int((elapsed / Self.breachSlot).rounded(.down))
+        if let start = breachStart(slot: slot), elapsed >= start, elapsed < start + Self.breachDuration {
+            let b = (elapsed - start) / Self.breachDuration
             let land = Self.crashPoint
             let lift: Double
-            if b < 0.42 { lift = 300 * sin(.pi / 2 * b / 0.42) }
-            else if b < land { lift = 300 * cos(.pi / 2 * (b - 0.42) / (land - 0.42)) }
-            else { lift = -40 * sin(.pi * (b - land) / (1 - land)) }
-            pose.y += CGFloat(lift)
-            pose.pitch += 0.95 * (Self.smooth(0, 0.3, b) - Self.smooth(0.4, land, b))
+            if b < 0.42 { lift = sin(.pi / 2 * b / 0.42) }
+            else if b < land { lift = cos(.pi / 2 * (b - 0.42) / (land - 0.42)) }
+            else { lift = -0.15 * sin(.pi * (b - land) / (1 - land)) }
+            pose.y += CGFloat(lift) * leapLift
+            pose.pitch += Self.breachPitch * (Self.smooth(0, 0.3, b) - Self.smooth(0.4, land, b))
                 - (b > land ? 0.12 * sin(.pi * (b - land) / (1 - land)) : 0)
             // A full barrel roll about the long axis: onto its back by the landing, upright again under water.
             pose.roll += .pi * (Self.smooth(0.3, 0.66, b) + Self.smooth(0.72, 0.98, b))
-            pose.brightness += 0.4 * (Self.smooth(0, 0.2, b) - Self.smooth(land, 0.9, b))
+            pose.brightness += 0.3 * (Self.smooth(0, 0.2, b) - Self.smooth(land, 0.9, b))
             pose.vigour += 1.5 * (Self.smooth(0, 0.15, b) - Self.smooth(0.3, 0.5, b))
         }
         return pose
@@ -235,24 +239,28 @@ public struct WhalePath: Sendable {
 
     /// Whether any of the whale can fall inside this display's frame.
     public func isVisible(_ pose: Pose, in frame: CGRect) -> Bool {
-        let p = Self.screen(pose), reach = 0.62 * Self.length * CGFloat(pose.scale)
+        let p = Self.screen(pose), reach = 0.62 * Self.length
         return frame.insetBy(dx: -reach, dy: -reach).contains(p)
     }
 
     /// The splash after the latest landing, while it lasts. It plays on every display.
     public func splash(elapsed: TimeInterval) -> Splash? {
         guard !spans.isEmpty, elapsed >= 0 else { return nil }
-        let k = Int((elapsed / Self.cycle).rounded(.down))
-        guard let start = breachStart(cycle: k) else { return nil }
-        let landing = Double(k) * Self.cycle + start + Self.crashPoint * Self.breachDuration
-        let age = elapsed - landing
-        guard age >= 0, age < Self.splashDuration, let at = pose(elapsed: landing) else { return nil }
-        return Splash(cycle: k, age: age, point: Self.screen(at))
+        let slot = Int((elapsed / Self.breachSlot).rounded(.down))
+        for k in [slot, slot - 1] where k >= 0 {
+            guard let start = breachStart(slot: k) else { continue }
+            let landing = start + Self.crashPoint * Self.breachDuration
+            let age = elapsed - landing
+            if age >= 0, age < Self.splashDuration, let at = pose(elapsed: landing) {
+                return Splash(slot: k, age: age, point: Self.screen(at))
+            }
+        }
+        return nil
     }
 
-    /// A stable pseudo-random number in 0..<1 for this session, cycle and purpose (SplitMix64).
-    public static func unit(_ seed: UInt64, _ cycle: Int, _ salt: Int) -> Double {
-        var z = seed &+ UInt64(bitPattern: Int64(cycle)) &* 0x9E37_79B9_7F4A_7C15 &+ UInt64(bitPattern: Int64(salt)) &* 0xD1B5_4A32_D192_ED03
+    /// A stable pseudo-random number in 0..<1 for this session, index and purpose (SplitMix64).
+    public static func unit(_ seed: UInt64, _ index: Int, _ salt: Int) -> Double {
+        var z = seed &+ UInt64(bitPattern: Int64(index)) &* 0x9E37_79B9_7F4A_7C15 &+ UInt64(bitPattern: Int64(salt)) &* 0xD1B5_4A32_D192_ED03
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         z ^= z >> 31

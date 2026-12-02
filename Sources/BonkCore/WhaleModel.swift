@@ -17,6 +17,8 @@ enum WhaleModel {
     ]
     /// Points per art pixel: the art runs from the fluke tip at 32 px to the snout at 1661 px.
     private static let unit = Double(WhalePath.length) / 1_629
+    /// The fins and flukes below were measured on a 423-point whale.
+    private static let size = Double(WhalePath.length) / 423
     private static func modelX(_ px: Double) -> Double { (px - 846.5) * unit }
     private static func modelY(_ py: Double) -> Double { (197 - py) * unit }
 
@@ -69,7 +71,7 @@ enum WhaleModel {
     static func render(_ context: inout GraphicsContext, pose: WhalePath.Pose, glow: Color, project: (V) -> (CGPoint, Double)) {
         let ops = draw(pose: pose, project: project)
         context.drawLayer { bloom in
-            bloom.addFilter(.blur(radius: 6))
+            bloom.addFilter(.blur(radius: 8))
             for op in ops {
                 switch op {
                 case let .fill(path): bloom.fill(path, with: .color(.black))
@@ -92,11 +94,11 @@ enum WhaleModel {
     /// The whale as back-to-front drawing steps. `project` maps a world point to its local point and depth.
     static func draw(pose: WhalePath.Pose, project: (V) -> (CGPoint, Double)) -> [Op] {
         var ops: [Op] = []
-        let length = Double(WhalePath.length), scale = pose.scale
+        let length = Double(WhalePath.length), k = size
         let e = WhalePath.elevation
         func lift(_ x: Double) -> Double {   // the body wave, growing toward the fluke
             let u = 1 - (x / length + 0.5)
-            return (2 + 22 * pow(max(u, 0), 1.8)) * pose.vigour * sin(pose.stroke - 2 * .pi * u)
+            return (2 + 22 * pow(max(u, 0), 1.8)) * k * pose.vigour * sin(pose.stroke - 2 * .pi * u)
         }
         func slope(_ x: Double) -> Double { (lift(x + 1) - lift(x - 1)) / 2 }
         let (cr, sr) = (cos(pose.roll), sin(pose.roll)), (cp, sp) = (cos(pose.pitch), sin(pose.pitch))
@@ -107,7 +109,7 @@ enum WhaleModel {
             return V(b.x * cy + b.z * sy, b.y, -b.x * sy + b.z * cy)        // heading
         }
         let origin = V(Double(pose.x), Double(pose.y), Double(pose.z))
-        func world(_ v: V) -> V { rotate(v * scale) + origin }
+        func world(_ v: V) -> V { rotate(v) + origin }
         func facing(_ normal: V) -> Double { let n = rotate(normal); return n.y * sin(e) + n.z * cos(e) }
         func bent(_ v: V) -> V { V(v.x, v.y + lift(v.x), v.z) }
         func surface(_ r: Ring, _ angle: Double) -> V {   // a point on a bent section
@@ -140,7 +142,8 @@ enum WhaleModel {
             return front[i * m + (j + m) % m]
         }
 
-        let lineScale = 0.55 + 0.45 * scale
+        // Line weights stay a fine glowing line at any size, a touch heavier than at 1x so the big body still reads.
+        let lineScale = 1.25
         let outline = StrokeStyle(lineWidth: 1.15 * lineScale, lineCap: .round, lineJoin: .round)
         let white = Color.white.opacity(0.92), indigo = Color(red: 0.486, green: 0.549, blue: 1.0).opacity(0.85)
 
@@ -158,7 +161,7 @@ enum WhaleModel {
         func plateDepth(_ vs: [V]) -> Double { vs.map { project(world($0)).1 }.reduce(0, +) / Double(vs.count) }
         let tail = rings[0]
         for side in [1.0, -1.0] {
-            let half = fluke.map { bent(V(tail.x + $0.0 + 183, tail.cy, $0.1 * side)) }
+            let half = fluke.map { bent(V(tail.x + ($0.0 + 183) * k, tail.cy, $0.1 * side * k)) }
             parts.append((plateDepth(half), .plate(half)))
         }
         let dorsalFin = dorsal.map { bent(V(modelX($0.0), modelY($0.1), 0)) }
@@ -168,7 +171,7 @@ enum WhaleModel {
         for side in [1.0, -1.0] {
             let base = surface(root, -0.17)
             let finPoints = fin.map { p -> V in
-                let v = V(base.x + p.0, base.y + p.1 * cos(splay), base.z + abs(p.1) * sin(splay))
+                let v = V(base.x + p.0 * k, base.y + p.1 * k * cos(splay), base.z + abs(p.1) * k * sin(splay))
                 return V(v.x, v.y, v.z * side)
             }
             parts.append((plateDepth(finPoints), .plate(finPoints)))
@@ -226,7 +229,7 @@ enum WhaleModel {
                 let eye = rings.min { abs($0.x - modelX(1_300)) < abs($1.x - modelX(1_300)) }!
                 if eye.x >= rings[a].x, eye.x < rings[b].x {
                     for t in [0.24, .pi - 0.24] where facing(V(0, sin(t), cos(t))) > 0.15 {
-                        let c = project(world(surface(eye, t))).0, r = 1.7 * lineScale
+                        let c = project(world(surface(eye, t))).0, r = 1.7 * k
                         ops.append(.stroke(Path(ellipseIn: CGRect(x: c.x - r * 1.5, y: c.y - r, width: r * 3, height: r * 2)), white, StrokeStyle(lineWidth: 0.8)))
                         ops.append(.dot(Path(ellipseIn: CGRect(x: c.x - r * 0.5, y: c.y - r * 0.5, width: r, height: r)), white))
                     }
@@ -235,10 +238,24 @@ enum WhaleModel {
                     let r = rings.min { abs($0.x - modelX(spot.x)) < abs($1.x - modelX(spot.x)) }!
                     guard r.x >= rings[a].x, r.x < rings[b].x, facing(V(0, sin(spot.angle), cos(spot.angle))) > 0.1 else { continue }
                     let c = project(world(surface(r, spot.angle))).0
-                    ops.append(.dot(Path(ellipseIn: CGRect(x: c.x - 1.1, y: c.y - 1.1, width: 2.2, height: 2.2)), white))
+                    ops.append(.dot(Path(ellipseIn: CGRect(x: c.x - 1.1 * k, y: c.y - 1.1 * k, width: 2.2 * k, height: 2.2 * k)), white))
                 }
             }
         }
         return ops
+    }
+}
+
+extension WhalePath {
+    /// The whale's drawn outline on screen for a pose, in global coordinates (y up), without its glow.
+    public static func screenBounds(_ pose: Pose) -> CGRect {
+        let e = elevation
+        var minX = CGFloat.infinity, maxX = -CGFloat.infinity, minY = CGFloat.infinity, maxY = -CGFloat.infinity
+        _ = WhaleModel.draw(pose: pose) { w in
+            let x = w.x, y = w.y * CGFloat(cos(e)) - w.z * CGFloat(sin(e))
+            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            return (CGPoint(x: x, y: -y), Double(w.y) * sin(e) + Double(w.z) * cos(e))
+        }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 }

@@ -6,9 +6,10 @@ enum WhaleChecks {
         try spans()
         try userSeam()
         try neverLeavesTheEdge()
-        try appearances()
+        try alwaysPresent()
+        try fitsTheDisplays()
         try breaches()
-        print("Whale checks passed: spans, seamless global path on the user's displays, outer-edge turns, rise and dive, breach schedule, splash")
+        print("Whale checks passed: spans, seamless global path on the user's displays, outer-edge turns, always present, fits at 2x, breach schedule, splash")
     }
 
     /// The user's real arrangement: an LG UltraFine (main) with the laptop to its left, tops aligned,
@@ -37,7 +38,7 @@ enum WhaleChecks {
         try require(tied.spans.map(\.screenIndex) == [0, 1] && tied.spans[0].maxX == 800, "Ties must prefer the lower index and merge adjacent spans")
 
         for empty in [WhalePath(frames: []), WhalePath(frames: [CGRect(x: 0, y: 0, width: 0, height: 900)])] {
-            try require(empty.spans.isEmpty && empty.pose(elapsed: 5) == nil && empty.splash(elapsed: 5) == nil && empty.breachStart(cycle: 0) == nil,
+            try require(empty.spans.isEmpty && empty.pose(elapsed: 5) == nil && empty.splash(elapsed: 5) == nil && empty.breachStart(slot: 0) == nil,
                         "Empty and zero-extent layouts must be safe")
         }
     }
@@ -49,9 +50,9 @@ enum WhaleChecks {
             try require(lane > 721 + 110 && lane < 1_890 - 190, "The lane must sit in the band both displays share")
             var previous: CGPoint?
             var crossings = 0
-            for step in 0..<Int(WhalePath.cycle * 3 * 120) {
+            for step in 0..<Int(240 * 120) {
                 let t = Double(step) / 120
-                guard let pose = path.pose(elapsed: t) else { previous = nil; continue }
+                guard let pose = path.pose(elapsed: t) else { throw Failure.failed("The whale must never be missing") }
                 let p = WhalePath.screen(pose)
                 if let q = previous {
                     // At 120 Hz, nothing moves more than a few points between frames: no step, no flutter.
@@ -61,7 +62,6 @@ enum WhaleChecks {
                         try require(abs(p.y - q.y) < 5, "Crossing the seam must not step in height")
                     }
                 }
-                if abs(p.x) < 400 { try require(p.y > 721 + 30 && p.y < 1_890 - 30 || pose.scale < 1 || pose.brightness > 0.6, "Near the seam the whale must stay inside both displays") }
                 previous = p
             }
             try require(crossings > 0, "The whale must cross between the user's displays")
@@ -83,9 +83,9 @@ enum WhaleChecks {
             let minX = frames.map(\.minX).min()!, maxX = frames.map(\.maxX).max()!
             var turnedAtRight = false, turnedAtLeft = false
             var lastYaw: Double?
-            for step in 0..<Int(WhalePath.cycle * 12 * 20) {
-                guard let pose = path.pose(elapsed: Double(step) / 20) else { lastYaw = nil; continue }
-                let reach = 0.5 * length * CGFloat(abs(cos(pose.yaw)) * pose.scale) + 20
+            for step in 0..<Int(600 * 20) {
+                guard let pose = path.pose(elapsed: Double(step) / 20) else { throw Failure.failed("The whale must never be missing") }
+                let reach = 0.5 * length * CGFloat(abs(cos(pose.yaw))) + 20
                 try require(pose.x - reach >= minX && pose.x + reach <= maxX, "The whale must never swim out through an outer edge")
                 if let y = lastYaw { try require(abs(remainder(pose.yaw - y, 2 * .pi)) < 0.1, "Turns must be smooth") }
                 if abs(remainder(pose.yaw - .pi / 2, 2 * .pi)) < 0.05 { turnedAtRight = turnedAtRight || abs(pose.x - path.rightLimit) < 2 }
@@ -96,22 +96,36 @@ enum WhaleChecks {
         }
     }
 
-    private static func appearances() throws {
-        let path = WhalePath(frames: userFrames, seed: 9)
-        for k in 0..<20 {
-            let start = Double(k) * WhalePath.cycle
-            let up = path.visibleDuration(cycle: k)
-            try require(up >= 26 && up <= 38, "Appearances must last 26-38 s")
-            let out = WhalePath.riseDuration + up + WhalePath.diveDuration
-            try require(WhalePath.cycle - out >= 18, "The whale must spend quiet time in the deep")
-            let first = path.pose(elapsed: start)
-            try require(first?.scale == WhalePath.deepScale && first?.brightness == 0, "It must rise out of the deep, small and dark")
-            try require([0, Double.pi].contains(first?.yaw ?? -1), "It must rise on a straight leg")
-            let last = path.pose(elapsed: start + out - 0.001)
-            try require((last?.brightness ?? 1) < 0.01 && (last?.scale ?? 1) < WhalePath.deepScale + 0.01, "It must dive away, small and dark")
-            try require(path.pose(elapsed: start + out + 0.001) == nil && path.pose(elapsed: start + WhalePath.cycle - 0.001) == nil, "The deep must be empty")
-            let full = path.pose(elapsed: start + WhalePath.riseDuration + 0.5)
-            try require(full?.scale == 1 && (full?.brightness ?? 0) > 0.5, "Between rising and diving it must be fully up")
+    private static func alwaysPresent() throws {
+        try require(WhalePath.length >= 846, "The whale is drawn at twice its first 3D size")
+        for (frames, seed) in [(userFrames, UInt64(9)), ([CGRect(x: 0, y: 0, width: 1_512, height: 982)], 4)] {
+            let path = WhalePath(frames: frames, seed: seed)
+            for step in 0..<Int(900 * 4) {
+                let t = Double(step) / 4
+                guard let pose = path.pose(elapsed: t) else { throw Failure.failed("No gaps: the whale must always be there") }
+                try require(frames.contains { path.isVisible(pose, in: $0) }, "The whale must always be on some display")
+                if t > WhalePath.fadeIn { try require(pose.brightness > 0.6, "After fading in, the whale must stay lit") }
+            }
+            try require(path.pose(elapsed: 0)?.brightness == 0 && (path.pose(elapsed: WhalePath.fadeIn)?.brightness ?? 0) > 0.6, "It fades in at the session start")
+        }
+    }
+
+    private static func fitsTheDisplays() throws {
+        // On the user's displays the whale, breaches included, stays inside the band both share,
+        // so it is whole wherever it crosses the seam and the leap stays on screen.
+        for seed: UInt64 in [1, 2, 3, 9, 42] {
+            let path = WhalePath(frames: userFrames, seed: seed)
+            try require(path.leapLift > 0, "There must be room to breach on the user's displays")
+            var breached = false
+            for step in 0..<Int(600 * 8) {
+                let t = Double(step) / 8
+                guard let pose = path.pose(elapsed: t) else { continue }
+                let b = WhalePath.screenBounds(pose)
+                try require(b.minY >= 721 && b.maxY <= 1_890, "At 2x the whale must fit the shared band (\(b.minY)...\(b.maxY) at \(t) s)")
+                try require(b.minX >= -1_800 && b.maxX <= 3_360, "At 2x the whale must stay inside the outer edges")
+                breached = breached || pose.roll > 1
+            }
+            try require(breached, "A ten-minute session must include a breach")
         }
     }
 
@@ -121,31 +135,30 @@ enum WhaleChecks {
         let other = WhalePath(frames: userFrames, seed: 43)
         var count = 0, differs = false
         for k in 0..<400 {
-            differs = differs || (path.breachStart(cycle: k) == nil) != (other.breachStart(cycle: k) == nil)
-            guard let start = path.breachStart(cycle: k) else { continue }
+            differs = differs || (path.breachStart(slot: k) == nil) != (other.breachStart(slot: k) == nil)
+            guard let t0 = path.breachStart(slot: k) else { continue }
             count += 1
-            try require(twin.breachStart(cycle: k) == start, "Every window must compute the same breach")
-            try require(start >= WhalePath.riseDuration && start + WhalePath.breachDuration <= WhalePath.riseDuration + path.visibleDuration(cycle: k),
-                        "A breach must happen while the whale is fully up")
+            try require(twin.breachStart(slot: k) == t0, "Every window must compute the same breach")
+            try require(t0 >= Double(k) * WhalePath.breachSlot && t0 + WhalePath.breachDuration <= Double(k + 1) * WhalePath.breachSlot,
+                        "A breach must fit inside its slot")
             guard k < 40 else { continue }
-            let t0 = Double(k) * WhalePath.cycle + start
             for edge in [t0, t0 + WhalePath.breachDuration] {
                 let a = path.pose(elapsed: edge - 0.0005), b = path.pose(elapsed: edge + 0.0005)
                 try require(abs((a?.y ?? 0) - (b?.y ?? 9)) < 0.5 && cos((a?.roll ?? 0) - (b?.roll ?? 9)) > 0.999, "A breach must start and end without a jump")
                 try require(a?.z == b?.z, "A breach must happen on a straight leg")
             }
             let apex = path.pose(elapsed: t0 + 0.42 * WhalePath.breachDuration), before = path.pose(elapsed: t0 - 0.0005)
-            try require((apex?.y ?? 0) - (before?.y ?? 0) > 250, "The whale must leap at the apex")
+            try require((apex?.y ?? 0) - (before?.y ?? 0) > 0.7 * path.leapLift, "The whale must leap at the apex")
             let landing = t0 + WhalePath.crashPoint * WhalePath.breachDuration
             try require(cos(path.pose(elapsed: landing)?.roll ?? 0) < -0.9, "It must roll onto its back by the landing")
             try require(path.splash(elapsed: landing - 0.01) == nil, "No splash before the landing")
             let splash = path.splash(elapsed: landing + 0.5)
-            try require(splash?.cycle == k && abs((splash?.age ?? 0) - 0.5) < 0.000001 && splash == twin.splash(elapsed: landing + 0.5),
+            try require(splash?.slot == k && abs((splash?.age ?? 0) - 0.5) < 0.000001 && splash == twin.splash(elapsed: landing + 0.5),
                         "Every display must see the same splash at the same moment")
             try require(path.splash(elapsed: landing + WhalePath.splashDuration + 0.01) == nil, "The splash must settle")
         }
         let rate = Double(count) / 400
-        try require(rate > 0.3 && rate <= WhalePath.breachChance + 0.06, "Breaches must be occasional (\(rate))")
+        try require(rate > 0.25 && rate <= WhalePath.breachChance + 0.06, "Breaches must be occasional (\(rate))")
         try require(differs, "Each session must get its own breach schedule")
     }
 
