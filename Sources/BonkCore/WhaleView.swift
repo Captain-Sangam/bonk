@@ -5,7 +5,9 @@ import SwiftUI
 /// elsewhere, and the whale's part of the shared swim over either.
 struct AgentsDisplayView: View {
     let showsDetails: Bool
-    @ObservedObject var monitor: AgentMonitor
+    /// Passed through only; AwayScreenView observes it. Observing here too would rebuild the
+    /// away-screen on every agent scan.
+    let monitor: AgentMonitor
     let name: String
     let whale: WhaleView
 
