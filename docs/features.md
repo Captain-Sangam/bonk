@@ -35,6 +35,8 @@ Choose what Bonk shows while guarding in **Settings → Bonk mode**. The mode is
 
 The whale is one object swimming through the display arrangement in macOS System Settings, seen through each display like a window: it crosses from one display to the next at one steady height, inside the band the displays share, and passes faintly behind the details on the main display. It is a real 3D model drawn as glowing line art. Its body flexes as it swims and its flippers paddle. It is always there: it swims left to right across the arrangement, turns around in 3D near the outer edge, and swims back right to left, in an endless loop. It is drawn large, about 850 points long, yet stays inside the height every display shares, so it is whole wherever it crosses a seam. Now and then it breaches: it leaps (staying below the top edge), rolls onto its back and crashes down, and the splash lands on every display at the same moment. With Reduce Motion enabled, the whale and the splash are not shown, and the waveform stays still.
 
+A display that sits fully above another, with no horizontal span of its own, never shows the whale, though it still gets the splash.
+
 ## Intrusion camera
 
 Enable **Settings → Intrusion camera** to photograph whoever fails to unlock the Mac while it is bonked. Bonk asks for camera access when you turn it on. It captures a single photo **only** on a genuine failed unlock (a wrong password or biometric) — never on a cancelled prompt or a successful unlock — and saves it to `~/Pictures/Bonk/`. When you unlock, the menu shows how many attempts were captured and reveals the folder. This works in every mode and never delays unlocking.
