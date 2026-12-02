@@ -39,8 +39,8 @@ struct WhaleView: View {
     var body: some View {
         // Reduce Motion: no whale and no splash; the screen stays still.
         if !reduceMotion {
-            // ponytail: ticks at 60 Hz and draws nothing between appearances; a schedule that
-            // sleeps until the next appearance or splash is the upgrade if energy use matters.
+            // ponytail: ticks at 60 Hz for the whole session, as the whale is always on some display;
+            // a display it is not on draws only splashes. Cap at 30 Hz if measured energy use is high.
             TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
                 let elapsed = (pinnedRenderDate ?? timeline.date).timeIntervalSinceReferenceDate - sessionStartedAt
                 let pose = path.pose(elapsed: elapsed).flatMap { path.isVisible($0, in: screenFrame) ? $0 : nil }

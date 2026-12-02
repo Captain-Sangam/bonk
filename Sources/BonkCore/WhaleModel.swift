@@ -24,7 +24,7 @@ enum WhaleModel {
 
     static let ringCount = 72
     static let segments = 28
-    private struct Ring { let x, cy, hh, hw: Double }
+    private struct Ring { let i: Int; let x, cy, hh, hw: Double }
 
     private static let rings: [Ring] = {
         func spline(_ values: [Double], _ t: Double) -> Double {  // Catmull-Rom over station index
@@ -37,7 +37,7 @@ enum WhaleModel {
             let t = Double(profile.count - 1) * Double(i) / Double(ringCount - 1)
             let top = spline(tops, t), bottom = spline(bottoms, t)
             let hh = max(0.6, (bottom - top) / 2 * unit)
-            return Ring(x: modelX(spline(xs, t)), cy: modelY((top + bottom) / 2), hh: hh, hw: hh * spline(ratios, t))
+            return Ring(i: i, x: modelX(spline(xs, t)), cy: modelY((top + bottom) / 2), hh: hh, hw: hh * spline(ratios, t))
         }
     }()
 
@@ -112,9 +112,14 @@ enum WhaleModel {
         func world(_ v: V) -> V { rotate(v) + origin }
         func facing(_ normal: V) -> Double { let n = rotate(normal); return n.y * sin(e) + n.z * cos(e) }
         func bent(_ v: V) -> V { V(v.x, v.y + lift(v.x), v.z) }
+        // The body wave's lift and tilt at each ring, worked out once per frame, not once per point.
+        let bends = rings.map { r -> (lift: Double, sin: Double, cos: Double) in
+            let a = atan(slope(r.x))
+            return (lift(r.x), sin(a), cos(a))
+        }
         func surface(_ r: Ring, _ angle: Double) -> V {   // a point on a bent section
-            let a = atan(slope(r.x)), up = r.hh * sin(angle)
-            return V(r.x - sin(a) * up, r.cy + lift(r.x) + cos(a) * up, r.hw * cos(angle))
+            let b = bends[r.i], up = r.hh * sin(angle)
+            return V(r.x - b.sin * up, r.cy + b.lift + b.cos * up, r.hw * cos(angle))
         }
 
         let n = ringCount, m = segments
