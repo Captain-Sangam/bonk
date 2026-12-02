@@ -9,7 +9,8 @@ enum WhaleChecks {
         try alwaysPresent()
         try fitsTheDisplays()
         try breaches()
-        print("Whale checks passed: spans, seamless global path on the user's displays, outer-edge turns, always present, fits at 2x, breach schedule, splash")
+        try laptopBreaches()
+        print("Whale checks passed: spans, seamless global path on the user's displays, outer-edge turns, always present, fits at 2x, breach schedule, splash, laptop-only breaches")
     }
 
     /// The user's real arrangement: an LG UltraFine (main) with the laptop to its left, tops aligned,
@@ -139,17 +140,17 @@ enum WhaleChecks {
             guard let t0 = path.breachStart(slot: k) else { continue }
             count += 1
             try require(twin.breachStart(slot: k) == t0, "Every window must compute the same breach")
-            try require(t0 >= Double(k) * WhalePath.breachSlot && t0 + WhalePath.breachDuration <= Double(k + 1) * WhalePath.breachSlot,
+            try require(t0 >= Double(k) * WhalePath.breachSlot && t0 + path.breachDuration <= Double(k + 1) * WhalePath.breachSlot,
                         "A breach must fit inside its slot")
             guard k < 40 else { continue }
-            for edge in [t0, t0 + WhalePath.breachDuration] {
+            for edge in [t0, t0 + path.breachDuration] {
                 let a = path.pose(elapsed: edge - 0.0005), b = path.pose(elapsed: edge + 0.0005)
                 try require(abs((a?.y ?? 0) - (b?.y ?? 9)) < 0.5 && cos((a?.roll ?? 0) - (b?.roll ?? 9)) > 0.999, "A breach must start and end without a jump")
                 try require(a?.z == b?.z, "A breach must happen on a straight leg")
             }
-            let apex = path.pose(elapsed: t0 + 0.42 * WhalePath.breachDuration), before = path.pose(elapsed: t0 - 0.0005)
+            let apex = path.pose(elapsed: t0 + 0.42 * path.breachDuration), before = path.pose(elapsed: t0 - 0.0005)
             try require((apex?.y ?? 0) - (before?.y ?? 0) > 0.7 * path.leapLift, "The whale must leap at the apex")
-            let landing = t0 + WhalePath.crashPoint * WhalePath.breachDuration
+            let landing = t0 + WhalePath.crashPoint * path.breachDuration
             try require(cos(path.pose(elapsed: landing)?.roll ?? 0) < -0.9, "It must roll onto its back by the landing")
             try require(path.splash(elapsed: landing - 0.01) == nil, "No splash before the landing")
             let splash = path.splash(elapsed: landing + 0.5)
@@ -160,6 +161,30 @@ enum WhaleChecks {
         let rate = Double(count) / 400
         try require(rate > 0.25 && rate <= WhalePath.breachChance + 0.06, "Breaches must be occasional (\(rate))")
         try require(differs, "Each session must get its own breach schedule")
+    }
+
+    /// A MacBook on its own has short straight legs, so its breaches are shorter, but they still
+    /// happen within ten minutes and the leap stays below the top edge.
+    private static func laptopBreaches() throws {
+        for frame in [CGRect(x: 0, y: 0, width: 1_512, height: 982), CGRect(x: 0, y: 0, width: 1_280, height: 800)] {
+            for seed: UInt64 in [1, 2, 3] {
+                let path = WhalePath(frames: [frame], seed: seed)
+                try require(path.breachDuration >= WhalePath.shortestBreach && path.breachDuration < WhalePath.longestBreach,
+                            "A short leg must get a shorter breach (\(path.breachDuration) s)")
+                var count = 0
+                for k in 0..<14 {
+                    guard let t0 = path.breachStart(slot: k), t0 + path.breachDuration <= 600 else { continue }
+                    count += 1
+                    for step in 0...20 {
+                        guard let pose = path.pose(elapsed: t0 + Double(step) / 20 * path.breachDuration) else { throw Failure.failed("The whale must never be missing") }
+                        let b = WhalePath.screenBounds(pose)
+                        try require(b.maxY <= frame.maxY && b.minX >= frame.minX && b.maxX <= frame.maxX,
+                                    "A laptop breach must stay on screen (\(b) at \(frame.size))")
+                    }
+                }
+                try require(count > 0, "A ten-minute session on a \(frame.width) display must include a breach")
+            }
+        }
     }
 
     private static func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {

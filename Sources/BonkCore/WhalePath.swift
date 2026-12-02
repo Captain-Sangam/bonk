@@ -17,7 +17,10 @@ public struct WhalePath: Sendable {
     /// Breaches are scheduled per time slot: at most one per slot, with this chance.
     public static let breachSlot: TimeInterval = 45
     public static let breachChance = 0.5
-    public static let breachDuration: TimeInterval = 5
+    /// A breach lasts this long where a straight leg has room, and less on shorter legs, down to
+    /// `shortestBreach`; below that the arrangement has no breaches.
+    public static let longestBreach: TimeInterval = 5
+    public static let shortestBreach: TimeInterval = 2.5
     /// Highest nose-up angle in a breach, which with the lift sets how much room it needs above.
     public static let breachPitch = 0.8
     public static let crashPoint = 0.68              // fraction of the breach when it lands
@@ -62,6 +65,9 @@ public struct WhalePath: Sendable {
     public let rightLimit: CGFloat
     public let turnRadius: CGFloat
     public let straight: CGFloat
+    /// How long a breach lasts here: the whole leap fits on one straight leg with 40 pt to spare.
+    /// It depends only on the geometry, so every window computes the same one; 0 means no breaches.
+    public let breachDuration: TimeInterval
     /// Screen-space height of the lane when every display shares a band; nil when they do not.
     public let sharedLane: CGFloat?
     /// How far the lane drifts up and down over minutes, within the band.
@@ -98,6 +104,8 @@ public struct WhalePath: Sendable {
         rightLimit = max(leftLimit, maxX - 0.36 * length)
         turnRadius = min(0.38 * length, max(40, (rightLimit - leftLimit) / 5))
         straight = max(0, rightLimit - leftLimit - 2 * turnRadius)
+        let fit = min(Self.longestBreach, Double(straight - 40) / Double(Self.speed))
+        breachDuration = fit >= Self.shortestBreach ? fit : 0
         // Room the whale needs around its lane: flippers hang about 0.2 lengths below the centre and
         // the back rises about 0.14 above; the far leg sits higher and the near leg lower by r sin e.
         let legs = turnRadius * CGFloat(sin(Self.elevation)) + 0.02 * length + 20
@@ -165,14 +173,6 @@ public struct WhalePath: Sendable {
         return (leftLimit + r - r * CGFloat(sin(a)), -r - r * CGFloat(cos(a)), .pi + a)
     }
 
-    private func isStraight(_ s: CGFloat) -> Bool {
-        let l = loopLength
-        guard l > 0 else { return false }
-        var d = s.truncatingRemainder(dividingBy: l)
-        if d < 0 { d += l }
-        return d < straight || (d >= straight + .pi * turnRadius && d < 2 * straight + .pi * turnRadius)
-    }
-
     // MARK: Swim and breaches
 
     /// Loop distance at the session start: somewhere on a straight leg, seeded per session.
@@ -182,15 +182,27 @@ public struct WhalePath: Sendable {
     }
 
     /// Session time at which this slot's breach starts, if it has one. A breach always happens on
-    /// a straight leg and fits inside its slot.
+    /// a straight leg and fits inside its slot: the start is a seeded point in the windows where it can.
     public func breachStart(slot: Int) -> TimeInterval? {
-        guard !spans.isEmpty, leapLift > 0, Self.unit(seed, slot, 9) < Self.breachChance else { return nil }
-        let room = Self.breachSlot - Self.breachDuration - 4
-        for attempt in 0..<6 {
-            let t = Double(slot) * Self.breachSlot + 2 + room * Self.unit(seed, slot, 10 + attempt)
-            guard t > Self.fadeIn + 2 else { continue }
-            let a = startDistance + Self.speed * CGFloat(t), b = startDistance + Self.speed * CGFloat(t + Self.breachDuration)
-            if isStraight(a), isStraight(b), onLoop(a).z == onLoop(b).z { return t }
+        guard !spans.isEmpty, leapLift > 0, breachDuration > 0, Self.unit(seed, slot, 9) < Self.breachChance else { return nil }
+        let lo = max(Double(slot) * Self.breachSlot + 2, Self.fadeIn + 2)
+        let hi = Double(slot + 1) * Self.breachSlot - 2 - breachDuration
+        // A straight leg starts every half loop; a breach can start in its first `width` seconds,
+        // kept 1 pt clear of either turn.
+        let v = Double(Self.speed), period = Double(loopLength) / 2 / v
+        let width = (Double(straight) - 2) / v - breachDuration
+        var start = (1 - Double(startDistance)) / v
+        start += ((lo - width - start) / period).rounded(.up) * period
+        var windows: [(from: Double, to: Double)] = []
+        while start <= hi {
+            let from = max(lo, start), to = min(hi, start + width)
+            if from < to { windows.append((from, to)) }
+            start += period
+        }
+        var pick = windows.reduce(0) { $0 + $1.to - $1.from } * Self.unit(seed, slot, 10)
+        for w in windows {
+            if pick < w.to - w.from { return w.from + pick }
+            pick -= w.to - w.from
         }
         return nil
     }
@@ -214,8 +226,8 @@ public struct WhalePath: Sendable {
             vigour: 1
         )
         let slot = Int((elapsed / Self.breachSlot).rounded(.down))
-        if let start = breachStart(slot: slot), elapsed >= start, elapsed < start + Self.breachDuration {
-            let b = (elapsed - start) / Self.breachDuration
+        if let start = breachStart(slot: slot), elapsed >= start, elapsed < start + breachDuration {
+            let b = (elapsed - start) / breachDuration
             let land = Self.crashPoint
             let lift: Double
             if b < 0.42 { lift = sin(.pi / 2 * b / 0.42) }
@@ -249,7 +261,7 @@ public struct WhalePath: Sendable {
         let slot = Int((elapsed / Self.breachSlot).rounded(.down))
         for k in [slot, slot - 1] where k >= 0 {
             guard let start = breachStart(slot: k) else { continue }
-            let landing = start + Self.crashPoint * Self.breachDuration
+            let landing = start + Self.crashPoint * breachDuration
             let age = elapsed - landing
             if age >= 0, age < Self.splashDuration, let at = pose(elapsed: landing) {
                 return Splash(slot: k, age: age, point: Self.screen(at))
