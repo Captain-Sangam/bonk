@@ -258,4 +258,16 @@ extension WhalePath {
         }
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
+
+    /// Every point of the whale's drawn mesh on screen for a pose, in global coordinates (y up).
+    public static func screenPoints(_ pose: Pose) -> [CGPoint] {
+        let e = elevation
+        var points: [CGPoint] = []
+        _ = WhaleModel.draw(pose: pose) { w in
+            let y = w.y * CGFloat(cos(e)) - w.z * CGFloat(sin(e))
+            points.append(CGPoint(x: w.x, y: y))
+            return (CGPoint(x: w.x, y: -y), Double(w.y) * sin(e) + Double(w.z) * cos(e))
+        }
+        return points
+    }
 }

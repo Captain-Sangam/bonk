@@ -139,18 +139,26 @@ public struct WhalePath: Sendable {
     // MARK: Path
 
     /// Screen-space lane height at x: one global height when the displays share a band; otherwise
-    /// each display's own middle band, eased smoothly around every seam over at least 560 pt.
+    /// each display's own middle band, eased smoothly around every seam over at least 560 pt and
+    /// wide enough that the lane is never steeper than 0.6. Each ease is centred 0.2 lengths inside
+    /// the lower display, so the flippers clear the higher display's bottom edge at the corner.
     public func lane(at x: CGFloat) -> CGFloat {
         if let sharedLane { return sharedLane }
         guard !spans.isEmpty else { return 0 }
         func target(_ span: Span) -> CGFloat { (span.minY + span.maxY) / 2 - 40 }
         var value = target(spans[0])
         for (a, b) in zip(spans, spans.dropFirst()) {
-            let reach = max(280, 0.6 * Double(abs(target(b) - target(a))))
-            let k = CGFloat(Self.smooth(-reach, reach, Double(x - b.minX)))
+            let reach = max(280, 1.25 * Double(abs(target(b) - target(a))))
+            let centre = Double(b.minX) + (target(b) < target(a) ? 0.2 : -0.2) * Double(Self.length)
+            let k = CGFloat(Self.smooth(-reach, reach, Double(x) - centre))
             value += k * (target(b) - target(a))
         }
         return value
+    }
+
+    /// Screen-space rise of the lane per point of x.
+    public func slope(at x: CGFloat) -> CGFloat {
+        (lane(at: x + 1) - lane(at: x - 1)) / 2
     }
 
     /// Position and heading at loop distance s: right along the near leg, a turn away into the
@@ -201,7 +209,14 @@ public struct WhalePath: Sendable {
         }
         var pick = windows.reduce(0) { $0 + $1.to - $1.from } * Self.unit(seed, slot, 10)
         for w in windows {
-            if pick < w.to - w.from { return w.from + pick }
+            if pick < w.to - w.from {
+                // The leap room is measured from the displays' middles, so no breach on a steep stretch of lane.
+                let t = w.from + pick
+                let level = (0...8).allSatisfy { k in
+                    abs(slope(at: onLoop(startDistance + Self.speed * CGFloat(t + breachDuration * Double(k) / 8)).x)) <= 0.2
+                }
+                return level ? t : nil
+            }
             pick -= w.to - w.from
         }
         return nil
@@ -219,7 +234,8 @@ public struct WhalePath: Sendable {
             y: (laneY - turnRadius * CGFloat(sin(e))) / CGFloat(cos(e)) + 0.02 * Self.length * CGFloat(sin(swell)),
             z: place.z,
             yaw: place.yaw,
-            pitch: 0.035 * cos(swell),
+            // Nose down and up along the lane: its world-space climb in the direction of travel.
+            pitch: 0.035 * cos(swell) + atan(Double(slope(at: place.x)) * cos(place.yaw) / cos(e)),
             roll: 0.06 * sin(swell + 1),
             brightness: 0.68 * Self.smooth(0, Self.fadeIn, elapsed),
             stroke: 2 * Double.pi * Self.strokeRate * elapsed,

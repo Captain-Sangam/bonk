@@ -10,7 +10,8 @@ enum WhaleChecks {
         try fitsTheDisplays()
         try breaches()
         try laptopBreaches()
-        print("Whale checks passed: spans, seamless global path on the user's displays, outer-edge turns, always present, fits at 2x, breach schedule, splash, laptop-only breaches")
+        try laptopBelow()
+        print("Whale checks passed: spans, seamless global path on the user's displays, outer-edge turns, always present, fits at 2x, breach schedule, splash, laptop-only breaches, laptop below an external")
     }
 
     /// The user's real arrangement: an LG UltraFine (main) with the laptop to its left, tops aligned,
@@ -29,7 +30,7 @@ enum WhaleChecks {
         try require(overhang.spans.map(\.minY) == [900, 0, 900] && overhang.spans.map(\.maxY) == [2_340, 900, 2_340], "Spans must carry their owner's vertical range")
         try require(overhang.sharedLane == nil, "Displays with no common band have no single lane")
         let steps = stride(from: -560.0, to: 2_000, by: 1).map { overhang.lane(at: CGFloat($0)) }
-        try require(zip(steps, steps.dropFirst()).allSatisfy { abs($0 - $1) < 2 } && overhang.lane(at: -560) > 1_400 && overhang.lane(at: 720) < 500,
+        try require(zip(steps, steps.dropFirst()).allSatisfy { abs($0 - $1) < 2 } && overhang.lane(at: -560) > 1_300 && overhang.lane(at: 720) < 1_000,
                     "Lanes must ease between displays with no common band")
 
         let stacked = WhalePath(frames: [CGRect(x: 0, y: 900, width: 1_440, height: 900), CGRect(x: 0, y: 0, width: 1_440, height: 900)])
@@ -184,6 +185,29 @@ enum WhaleChecks {
                 }
                 try require(count > 0, "A ten-minute session on a \(frame.width) display must include a breach")
             }
+        }
+    }
+
+    /// An external display above a centred laptop, sharing no vertical band: the lane eases down
+    /// no steeper than 0.6, the whale noses down and up along it, and every drawn point, flippers
+    /// included, stays on one of the two displays.
+    private static func laptopBelow() throws {
+        let external = CGRect(x: 0, y: 0, width: 3_360, height: 1_890), laptop = CGRect(x: 816, y: -1_117, width: 1_728, height: 1_117)
+        for seed: UInt64 in [1, 2] {
+            let path = WhalePath(frames: [external, laptop], seed: seed)
+            try require(path.sharedLane == nil, "These displays share no band")
+            try require(stride(from: 0.0, through: 3_360, by: 4).allSatisfy { abs(path.slope(at: CGFloat($0))) <= 0.601 }, "The lane must be no steeper than 0.6")
+            var noseDown = false, noseUp = false
+            for step in 0..<Int(600 * 4) {
+                guard let pose = path.pose(elapsed: Double(step) / 4) else { throw Failure.failed("The whale must never be missing") }
+                try require(WhalePath.screenPoints(pose).allSatisfy { external.contains($0) || laptop.contains($0) },
+                            "The flippers must stay on the displays (whale at \(pose.x), \(pose.y))")
+                // The lane's climb in the direction of travel.
+                let climb = Double(path.slope(at: pose.x)) * cos(pose.yaw)
+                if climb < -0.3 { try require(pose.pitch < -0.2, "Going down the lane, the whale must nose down"); noseDown = true }
+                if climb > 0.3 { try require(pose.pitch > 0.2, "Going up the lane, the whale must nose up"); noseUp = true }
+            }
+            try require(noseDown && noseUp, "The whale must follow the lane's slope")
         }
     }
 
