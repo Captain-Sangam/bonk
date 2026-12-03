@@ -10,13 +10,17 @@ public enum BonkBrandAssets {
         return image
     }()
 
-    private static func loadImage(named name: String) -> NSImage? {
-        let packagedURL = Bundle.main.resourceURL?
+    static func loadImage(named name: String) -> NSImage? {
+        let packagedBundleURL = Bundle.main.resourceURL?
             .appendingPathComponent("Bonk_BonkCore.bundle", isDirectory: true)
-            .appendingPathComponent("\(name).png")
         let resourceURL: URL?
-        if let packagedURL, FileManager.default.fileExists(atPath: packagedURL.path) {
-            resourceURL = packagedURL
+        var isDirectory: ObjCBool = false
+        if let packagedBundleURL,
+           FileManager.default.fileExists(atPath: packagedBundleURL.path, isDirectory: &isDirectory),
+           isDirectory.boolValue {
+            // A packaged app may have no SwiftPM build directory. Do not invoke
+            // Bundle.module's fatal accessor when an optional PNG is absent.
+            resourceURL = Bundle(url: packagedBundleURL)?.url(forResource: name, withExtension: "png")
         } else {
             resourceURL = Bundle.module.url(forResource: name, withExtension: "png")
         }

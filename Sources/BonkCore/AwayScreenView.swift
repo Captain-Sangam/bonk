@@ -81,9 +81,7 @@ struct AwayScreenView: View {
     @ObservedObject var monitor: AgentMonitor
     let name: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @State private var now = Date()
-    private let clock = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
+    @Environment(\.pinnedRenderDate) private var pinnedRenderDate
 
     private let accent = Color(red: 0.486, green: 0.549, blue: 1.0)   // #7c8cff
     private let ok = Color(red: 0.357, green: 0.718, blue: 0.604)     // #5bb79a
@@ -118,10 +116,7 @@ struct AwayScreenView: View {
                     waveform
                         .frame(width: min(geo.size.width * 0.55, 560), height: 90 * scale)
 
-                    Text(clockString)
-                        .font(.system(size: 76 * scale, weight: .ultraLight))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.92))
+                    AwayClock(scale: scale)
 
                     Text(footer)
                         .font(.system(size: 13 * scale, weight: .regular, design: .monospaced))
@@ -131,7 +126,6 @@ struct AwayScreenView: View {
             }
             .ignoresSafeArea()
         }
-        .onReceive(clock) { now = $0 }
     }
 
     @ViewBuilder
@@ -161,16 +155,10 @@ struct AwayScreenView: View {
         return trimmed.isEmpty ? "Back soon" : "\(trimmed) will be back soon"
     }
 
-    private var clockString: String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: now)
-    }
-
     private var waveform: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
             Canvas { context, size in
-                let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+                let t = reduceMotion ? 0 : (pinnedRenderDate ?? timeline.date).timeIntervalSinceReferenceDate
                 let path = Self.wavePath(size: size, t: t)
                 var glow = context
                 glow.addFilter(.blur(radius: 6))
@@ -212,6 +200,29 @@ struct AwayScreenView: View {
         }
         return path
     }
+}
+
+/// The away-screen clock, driven by the timeline rather than a timer stored in a view struct: a
+/// parent that rebuilds the away-screen (as AgentsDisplayView does) would restart such a timer
+/// before it ever fired, freezing the clock.
+struct AwayClock: View {
+    let scale: CGFloat
+    @Environment(\.pinnedRenderDate) private var pinnedRenderDate
+
+    var body: some View {
+        TimelineView(.everyMinute) { timeline in
+            Text(Self.format.string(from: pinnedRenderDate ?? timeline.date))
+                .font(.system(size: 76 * scale, weight: .ultraLight))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.92))
+        }
+    }
+
+    private static let format: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 }
 
 /// A soft presence dot: the core plus two slowly expanding, fading rings (no cheap blink).

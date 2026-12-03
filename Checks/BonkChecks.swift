@@ -40,6 +40,7 @@ private struct BonkChecks {
         do {
             try await runChecks()
             try await PolishChecks.run()
+            try WhaleChecks.run()
             print("Bonk checks passed")
         } catch {
             fputs("Bonk checks failed: \(error)\n", stderr)

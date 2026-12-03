@@ -120,23 +120,8 @@ private final class BonkFoxSpriteAtlas {
     private var cache: [Int: NSImage] = [:]
 
     private init() {
-        let packagedURL = Bundle.main.resourceURL?
-            .appendingPathComponent("Bonk_BonkCore.bundle", isDirectory: true)
-            .appendingPathComponent("bonk-fox-spritesheet.png")
-        let url: URL?
-        if let packagedURL, FileManager.default.fileExists(atPath: packagedURL.path) {
-            url = packagedURL
-        } else {
-            url = Bundle.module.url(forResource: "bonk-fox-spritesheet", withExtension: "png")
-        }
-
-        guard let url,
-              let image = NSImage(contentsOf: url)
-        else {
-            sourceImage = nil
-            return
-        }
-        sourceImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        sourceImage = BonkBrandAssets.loadImage(named: "bonk-fox-spritesheet")?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 
     func sprite(for state: CharacterState) -> NSImage? {
