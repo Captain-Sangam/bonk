@@ -131,7 +131,9 @@ struct WhaleView: View {
                 let fade = 1 - WhalePath.smooth(1.8, 3.0, t)
                 guard fade > 0 else { continue }
                 let radius = CGFloat(3 + 9 * r(1) * r(1))
-                let pop = CGFloat(t < 0.12 ? 1.25 * t / 0.12 : 1 + 0.25 * max(0, 1 - (t - 0.12) / 0.12))
+                // Typed in Double: inside CGFloat(...) older compilers time out type-checking it.
+                let popValue: Double = t < 0.12 ? 1.25 * t / 0.12 : 1 + 0.25 * max(0, 1 - (t - 0.12) / 0.12)
+                let pop = CGFloat(popValue)
                 let run = r(2) < 0.4 ? CGFloat(46 * r(3) * WhalePath.smooth(0.5, 3, t)) : 0
                 let p = CGPoint(x: CGFloat(r(4)) * size.width, y: (0.05 + 0.9 * CGFloat(r(5))) * size.height + run)
                 if run > 1 {
