@@ -12,6 +12,8 @@ public final class OverlayManager: OverlayManaging {
     private var mode: BonkMode = .classic
     private var sessionStartedAt: TimeInterval?
     private var agentMonitor: AgentMonitor?
+    private var agentFinishes: AgentFinishLog?
+    private var toonWorld: ToonWorld?
     private let agentPatterns: () -> [String]
     private let awayName: () -> String
 
@@ -35,9 +37,10 @@ public final class OverlayManager: OverlayManaging {
         self.mode = mode
         sessionStartedAt = Date.timeIntervalSinceReferenceDate
         isActive = true
-        if mode == .agents {
+        if mode.showsAwayDetails {
             let monitor = AgentMonitor(patterns: agentPatterns())
             agentMonitor = monitor
+            agentFinishes = AgentFinishLog(monitor: monitor, sessionStartedAt: sessionStartedAt ?? Date.timeIntervalSinceReferenceDate)
             monitor.start()
         }
         displayObserver = NotificationCenter.default
@@ -58,6 +61,8 @@ public final class OverlayManager: OverlayManaging {
         displayObserver = nil
         agentMonitor?.stop()
         agentMonitor = nil
+        agentFinishes = nil
+        toonWorld = nil
         windows.forEach { $0.close() }
         windows.removeAll()
     }
@@ -77,6 +82,13 @@ public final class OverlayManager: OverlayManaging {
         // flashes through during a monitor hot-plug (important for screen-off mode).
         var newWindows: [BonkOverlayWindow] = []
         let whalePath = WhalePath(frames: screens.map(\.frame), seed: (sessionStartedAt ?? 0).bitPattern)
+        let sea = mode == .jellyfish ? JellySea(frames: screens.map(\.frame), seed: (sessionStartedAt ?? 0).bitPattern) : nil
+        if mode == .catAndMouse, toonWorld?.layout.screens != screens.map(\.frame) {
+            // A new display arrangement moves the floor, so the cartoon starts over on it. Cookies
+            // already fetched stay fetched; one still falling or carried drops again.
+            toonWorld = ToonWorld(layout: ToonLayout(screens: screens.map(\.frame)), seed: (sessionStartedAt ?? 0).bitPattern,
+                                  fetched: toonWorld?.fetched ?? 0)
+        }
         for (index, screen) in screens.enumerated() {
             let number = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue
             let window: BonkOverlayWindow
@@ -102,6 +114,31 @@ public final class OverlayManager: OverlayManaging {
                         screenFrame: screen.frame,
                         sessionStartedAt: sessionStartedAt ?? Date.timeIntervalSinceReferenceDate
                     )
+                )
+                window = BonkOverlayWindow(screen: screen, opaque: true, rootView: view)
+            case .jellyfish:
+                // Only the main display shows the details; the sea spans every display.
+                let view = JellyfishDisplayView(
+                    showsDetails: index == 0,
+                    monitor: agentMonitor ?? AgentMonitor(patterns: agentPatterns()),
+                    name: awayName(),
+                    sea: sea ?? JellySea(frames: screens.map(\.frame), seed: 0),
+                    finishes: agentFinishes ?? AgentFinishLog(),
+                    screenFrame: screen.frame,
+                    sessionStartedAt: sessionStartedAt ?? Date.timeIntervalSinceReferenceDate
+                )
+                window = BonkOverlayWindow(screen: screen, opaque: true, rootView: view)
+            case .catAndMouse:
+                let world = toonWorld ?? ToonWorld(layout: ToonLayout(screens: screens.map(\.frame)), seed: 0)
+                let view = ToonDisplayView(
+                    showsDetails: index == 0,
+                    monitor: agentMonitor ?? AgentMonitor(patterns: agentPatterns()),
+                    name: awayName(),
+                    world: world,
+                    finishes: agentFinishes ?? AgentFinishLog(),
+                    screenFrame: world.layout.frames[index],
+                    mirrored: world.layout.mirrored[index],
+                    sessionStartedAt: sessionStartedAt ?? Date.timeIntervalSinceReferenceDate
                 )
                 window = BonkOverlayWindow(screen: screen, opaque: true, rootView: view)
             }

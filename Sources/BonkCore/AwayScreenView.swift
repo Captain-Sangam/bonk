@@ -80,6 +80,8 @@ public final class AgentMonitor: ObservableObject {
 struct AwayScreenView: View {
     @ObservedObject var monitor: AgentMonitor
     let name: String
+    /// False for the modes that draw their own scene behind the details.
+    var drawsBackground = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pinnedRenderDate) private var pinnedRenderDate
 
@@ -90,7 +92,7 @@ struct AwayScreenView: View {
         GeometryReader { geo in
             let scale = max(0.65, min(1.7, geo.size.height / 900))
             ZStack {
-                Color.black
+                if drawsBackground { Color.black }
                 VStack(spacing: 20 * scale) {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 38 * scale, weight: .regular))

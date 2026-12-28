@@ -159,7 +159,10 @@ enum WhaleModel {
         var i0 = 0
         while i0 < n - 1 {
             let i1 = min(i0 + chunk, n - 1)
-            let d = (i0...i1).map { depths[$0 * m] + depths[$0 * m + m / 2] }.reduce(0, +) / Double(2 * (i1 - i0 + 1))
+            // Split and typed: as one expression, Swift 5.10 times out type-checking it.
+            let pairDepths: [Double] = (i0...i1).map { (i: Int) -> Double in depths[i * m] + depths[i * m + m / 2] }
+            let depthSum: Double = pairDepths.reduce(0, +)
+            let d = depthSum / Double(2 * (i1 - i0 + 1))
             parts.append((d, .body(i0, i1)))
             i0 = i1
         }

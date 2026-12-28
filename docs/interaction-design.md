@@ -8,11 +8,13 @@ Choose **Bonk this Mac** from the menu-bar paw or use your shortcut (default `�
 
 ## Bonk modes
 
-Settings offers three modes, fixed for the duration of a guard session:
+Settings offers five modes, fixed for the duration of a guard session:
 
 - **Classic fox** — transparent overlays with the reacting fox described below.
 - **Screen off** — opaque black on every display, so the Mac looks powered off; the fox, sounds, and Jev stay idle.
 - **Agents away-screen** — a minimal black screen with a lock, an `AWAY` lockup, an "agents at work" pill, an animated waveform, the clock, and a "back soon" line, on the main display only. It lists the running processes that match the agent names configured in Settings. When a name is set in Settings, the line reads "<name> will be back soon". Other displays are an opaque black playground. A large, faint line-art whale swims through the whole time.
+- **Jellyfish** — the agents away-screen's details over line-art jellyfish rising through every display, some flashing their own light, with a surprise every 45 to 80 seconds and a new jellyfish when an agent leaves the running list.
+- **Cat and mouse** — the agents away-screen's details over a looping cartoon of a cat, a mouse and a caged dog on a floor along the bottom of every display, with a parachute cookie when an agent leaves the running list.
 
 Input blocking and the double-Escape unlock behave identically in every mode. System trackpad gestures (Spaces swipes, Mission Control, App Exposé, Launchpad, Show Desktop and Notification Centre) are blocked for the whole guarded session, including while the unlock sheet is showing. The optional intrusion camera also applies to every mode: on a genuine failed unlock it saves one photo to `~/Pictures/Bonk/`, and the menu reports captured attempts after you unlock.
 

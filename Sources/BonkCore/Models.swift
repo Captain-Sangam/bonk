@@ -18,14 +18,23 @@ public enum BonkMode: String, CaseIterable, Equatable, Sendable {
     case screenOff
     /// A minimal away-screen listing the agents still running, on every display.
     case agents
+    /// The same details over line-art jellyfish rising through every display.
+    case jellyfish
+    /// The same details over a cartoon of a cat, a mouse and a dog.
+    case catAndMouse
 
     public var displayName: String {
         switch self {
         case .classic: return "Classic fox"
         case .screenOff: return "Screen off"
         case .agents: return "Agents away-screen"
+        case .jellyfish: return "Jellyfish"
+        case .catAndMouse: return "Cat and mouse"
         }
     }
+
+    /// Whether the main display shows the clock, the running agents and the "back soon" line.
+    public var showsAwayDetails: Bool { self == .agents || self == .jellyfish || self == .catAndMouse }
 }
 
 public enum InteractionKind: String, Codable, CaseIterable, Hashable, Sendable {

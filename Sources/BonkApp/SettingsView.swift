@@ -53,7 +53,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if settings.bonkMode == .agents {
+                if settings.bonkMode.showsAwayDetails {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Agent process names")
                             .font(.subheadline.weight(.semibold))
@@ -263,7 +263,7 @@ private final class ShortcutRecorder: ObservableObject {
             object: NSApp.keyWindow,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.stop() }
+            Task { @MainActor [weak self] in self?.stop() }
         }
     }
 
