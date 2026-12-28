@@ -355,10 +355,11 @@ struct JellySeaView: View {
         let radius = j.radius * (1 - 0.14 * pulse)
         let height = j.radius * (nettle ? 1.05 : 0.906) * (1 + 0.12 * pulse)
         let tilt: CGFloat = 0.26, profile: CGFloat = nettle ? 0.65 : 0.8
-        func rho(_ u: CGFloat) -> CGFloat { radius * pow(sin(u * .pi / 2), profile) * (1 + 0.12 * pow(u, 4) * (1 - pulse)) }
+        func rho(_ u: CGFloat) -> CGFloat { radius * pow(sin(u * .pi / 2), profile) * (1 + 0.12 * u * u * u * u * (1 - pulse)) }
         func rise(_ u: CGFloat) -> CGFloat { -height * cos(u * .pi / 2) }
         func point(_ u: CGFloat, _ f: CGFloat) -> CGPoint {
-            CGPoint(x: c.x + rho(u) * sin(f), y: c.y + rise(u) + rho(u) * tilt * cos(f))
+            let r = rho(u)
+            return CGPoint(x: c.x + r * sin(f), y: c.y + rise(u) + r * tilt * cos(f))
         }
         let faces = facing(point)
         func over(_ path: inout Path, _ steps: Int, _ at: (CGFloat) -> (CGFloat, CGFloat)) {
@@ -374,13 +375,14 @@ struct JellySeaView: View {
         var taper = Taper(), beams = Path()
         let lit = j.light > 0.01
         let count = fine > 0 ? j.tentacles : min(j.tentacles, 6), steps = fine > 0 ? 22 : 10
+        let ease = (0...steps).map { pow(CGFloat($0) / CGFloat(steps), 1.2) }
         for n in 0..<count {
             let f = spin + (CGFloat(n) + 0.5) / CGFloat(count) * 2 * .pi
             let share = (Double(n) * 0.618 + j.seed).truncatingRemainder(dividingBy: 1)
             let length = j.tentacleLength * CGFloat(nettle ? 0.75 + 0.25 * share : 0.55 + 0.45 * share), base = point(1, f)
             let points = (0...steps).map { i in
                 let q = CGFloat(i) / CGFloat(steps)
-                let swing = 14 * s * CGFloat(sin(j.sway * 1.2 - Double(q) * 6.6 + Double(n))) * pow(q, 1.2)
+                let swing = 14 * s * CGFloat(sin(j.sway * 1.2 - Double(q) * 6.6 + Double(n))) * ease[i]
                 return CGPoint(x: base.x + swing - 0.25 * (base.x - c.x) * q, y: base.y + length * q)
             }
             taper.add(points)
@@ -443,14 +445,14 @@ struct JellySeaView: View {
         // top is the highest point of any ring at each x.
         var bell = Path()
         let rim = rho(1), columns = fine > 0 ? 32 : 16, rings = fine > 0 ? 40 : 16
+        let ringRadii = (1...rings).map { rho(CGFloat($0) / CGFloat(rings)) }
+        let ringRises = (1...rings).map { rise(CGFloat($0) / CGFloat(rings)) }
         for i in 0...columns {
             let x = rim * (2 * CGFloat(i) / CGFloat(columns) - 1)
             var y = c.y
-            for k in 1...rings {
-                let ring = rho(CGFloat(k) / CGFloat(rings))
-                guard ring >= abs(x), ring > 0 else { continue }
+            for (ring, lift) in zip(ringRadii, ringRises) where ring >= abs(x) && ring > 0 {
                 let across = x / ring
-                y = min(y, c.y + rise(CGFloat(k) / CGFloat(rings)) - ring * tilt * sqrt(max(0, 1 - across * across)))
+                y = min(y, c.y + lift - ring * tilt * sqrt(max(0, 1 - across * across)))
             }
             if i == 0 { bell.move(to: CGPoint(x: c.x + x, y: y)) } else { bell.addLine(to: CGPoint(x: c.x + x, y: y)) }
         }
@@ -533,7 +535,8 @@ struct JellySeaView: View {
         let width = 0.62 * j.radius, height = 1.25 * j.radius, tilt: CGFloat = 0.2
         func r(_ v: CGFloat) -> CGFloat { width * pow(sin(min(v, 1) * .pi), 0.6) * (1 - 0.12 * v) }
         func point(_ v: CGFloat, _ f: CGFloat) -> CGPoint {
-            CGPoint(x: c.x + r(v) * sin(f), y: c.y - height * (1 - v) + r(v) * tilt * cos(f))
+            let radius = r(v)
+            return CGPoint(x: c.x + radius * sin(f), y: c.y - height * (1 - v) + radius * tilt * cos(f))
         }
         let faces = facing(point)
         func over(_ path: inout Path, _ steps: Int, _ at: (CGFloat) -> (CGFloat, CGFloat)) {
