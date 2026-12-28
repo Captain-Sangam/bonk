@@ -1,6 +1,6 @@
 # Privacy and security
 
-Bonk is an input guard, not a replacement for the macOS Lock Screen. In the classic fox mode the desktop stays visible by design, so use the system lock screen when confidentiality against a nearby observer matters. The screen-off and agents away-screen modes cover every display with an opaque screen, but they still do not encrypt the session or substitute for the macOS Lock Screen.
+Bonk is an input guard, not a replacement for the macOS Lock Screen. In the classic fox mode the desktop stays visible by design, so use the system lock screen when confidentiality against a nearby observer matters. The screen-off, agents away-screen, jellyfish and cat-and-mouse modes cover every display with an opaque screen, but they still do not encrypt the session or substitute for the macOS Lock Screen.
 
 ## Local trust boundary
 

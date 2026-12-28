@@ -6,7 +6,7 @@
 
 <p align="center"><strong>A playful macOS input guard with an on-device fox personality.</strong></p>
 
-Keep your desktop visible and your Mac awake while a tiny fox blocks unwanted keyboard, mouse, and trackpad input. Reactions run locally; Jev adds optional creative direction. Pick a bonk mode — classic fox, a powered-off-looking black screen, or an away-screen that lists the agents still running — and optionally photograph anyone who fails to unlock.
+Keep your desktop visible and your Mac awake while a tiny fox blocks unwanted keyboard, mouse, and trackpad input. Reactions run locally; Jev adds optional creative direction. Pick a bonk mode — classic fox, a powered-off-looking black screen, or an away-screen that lists the agents still running, over a whale, jellyfish or a cat-and-mouse cartoon — and optionally photograph anyone who fails to unlock.
 
 > [!IMPORTANT]
 > Bonk is not a replacement for the macOS Lock Screen. Anything already visible remains visible.

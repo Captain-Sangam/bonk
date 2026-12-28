@@ -33,8 +33,10 @@ flowchart LR
 | `JevDirectorMonitor` | Exposes waiting, directing, applied, and local-fallback status to Settings. |
 | `CharacterEngine` | Converts directed plans, dialogue history, typing energy, and local motion into a renderable presentation. |
 | `DialogueCatalog` | Provides 636 bounded lines and context-filtered Jev candidate lists. |
-| `OverlayManager` | Maintains one high-level window per display and renders the active bonk mode: transparent for the classic fox, opaque black for screen-off, and for agents the away-screen on the main display and a black whale playground on the others. Owns the session start time and the `AgentMonitor` lifecycle. |
+| `OverlayManager` | Maintains one high-level window per display and renders the active bonk mode: transparent for the classic fox, opaque black for screen-off, and for agents the away-screen on the main display and a black whale playground on the others. Jellyfish and cat and mouse draw the same details over their own scene. Owns the session start time and the `AgentMonitor` lifecycle. |
 | `WhalePath` / `WhaleView` / `WhaleModel` | Compute the whale's global path, pose, breaches and splashes from the session clock; render each display's part of a code-built 3D whale as line art. |
+| `JellySea` / `JellySeaView` | Compute the jellyfish, their flashes and the surprises from the session clock and draw each display's part of the sea. `AgentFinishLog` records when agents leave the running list. |
+| `ToonWorld` / `ToonLayout` / `ToonRoomView` | Lay one floor through the displays and play the cat-and-mouse story along it. |
 | `AgentMonitor` | Scans running-process names against the configured list for the agents away-screen (off the main thread). |
 | `IntrusionCamera` | On a genuine failed unlock, captures one photo to `~/Pictures/Bonk/`; off-main and fire-and-forget. |
 | `AuthenticationManager` | Delegates owner verification to macOS `LocalAuthentication`, mapping the error so only a genuine rejection counts as a failed attempt. |
