@@ -263,7 +263,7 @@ private final class ShortcutRecorder: ObservableObject {
             object: NSApp.keyWindow,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.stop() }
+            Task { @MainActor [weak self] in self?.stop() }
         }
     }
 
