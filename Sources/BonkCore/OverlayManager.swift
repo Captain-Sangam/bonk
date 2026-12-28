@@ -84,8 +84,10 @@ public final class OverlayManager: OverlayManaging {
         let whalePath = WhalePath(frames: screens.map(\.frame), seed: (sessionStartedAt ?? 0).bitPattern)
         let sea = mode == .jellyfish ? JellySea(frames: screens.map(\.frame), seed: (sessionStartedAt ?? 0).bitPattern) : nil
         if mode == .catAndMouse, toonWorld?.layout.screens != screens.map(\.frame) {
-            // A new display arrangement moves the floor, so the cartoon starts over on it.
-            toonWorld = ToonWorld(layout: ToonLayout(screens: screens.map(\.frame)), seed: (sessionStartedAt ?? 0).bitPattern)
+            // A new display arrangement moves the floor, so the cartoon starts over on it. Cookies
+            // already fetched stay fetched; one still falling or carried drops again.
+            toonWorld = ToonWorld(layout: ToonLayout(screens: screens.map(\.frame)), seed: (sessionStartedAt ?? 0).bitPattern,
+                                  fetched: toonWorld?.fetched ?? 0)
         }
         for (index, screen) in screens.enumerated() {
             let number = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue

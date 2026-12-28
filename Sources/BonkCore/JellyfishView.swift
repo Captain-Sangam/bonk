@@ -30,6 +30,8 @@ struct JellyfishDisplayView: View {
 @MainActor
 final class AgentFinishLog {
     private(set) var times: [TimeInterval] = []
+    /// Every finish this session, including those trimmed from `times`.
+    private(set) var total = 0
     private var running: [String] = []
     private var subscription: AnyCancellable?
 
@@ -47,7 +49,12 @@ final class AgentFinishLog {
     func record(_ agents: [String], at t: TimeInterval) {
         var left = agents
         for name in running {
-            if let i = left.firstIndex(of: name) { left.remove(at: i) } else { times.append(t) }
+            if let i = left.firstIndex(of: name) {
+                left.remove(at: i)
+            } else {
+                times.append(t)
+                total += 1
+            }
         }
         running = agents
         if times.count > 24 { times.removeFirst(times.count - 24) }

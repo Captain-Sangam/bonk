@@ -433,8 +433,12 @@ public final class ToonWorld {
     private var cue: Cue
     private var storyIndex = 0
     private var cast: Cast
-    private var finishedUpTo: Double = -1
+    /// How many of the session's finishes have dropped a cookie, or were fetched in the world this
+    /// one replaced.
+    private var finishesTaken: Int
     private var dropCount = 0
+    /// The parachuted cookies the mouse has fetched, counting those from the world this one replaced.
+    public private(set) var fetched: Int
 
     nonisolated public static let catScale: CGFloat = 0.9
     nonisolated public static let mouseScale: CGFloat = 1.1
@@ -442,9 +446,13 @@ public final class ToonWorld {
     /// The ball's radius in sketch units.
     nonisolated public static let ballRadius: CGFloat = 10
 
-    public init(layout: ToonLayout, seed: UInt64) {
+    /// `fetched` is the count from the world this one replaces, so finishes whose cookies the mouse
+    /// already fetched drop nothing here.
+    public init(layout: ToonLayout, seed: UInt64, fetched: Int = 0) {
         self.layout = layout
         self.seed = seed
+        self.fetched = fetched
+        finishesTaken = fetched
         cue = Cue(scene: .nap, start: 0, gap: Self.opening, drops: [])
         cast = Cast(cat: CatPose(x: layout.bedX, dir: -layout.side), dog: DogPose(x: layout.dogX, dir: layout.side))
         log = [(.nap, 0)]
@@ -478,10 +486,14 @@ public final class ToonWorld {
     /// Where the cat ends up with its nose against the side wall.
     private var cornerX: CGFloat { layout.wallX - side * 82 * u }
 
-    /// Session times at which agents finished; each new one drops a cookie by parachute.
-    public func agentsFinished(_ times: [Double]) {
-        for time in times where time > finishedUpTo && time <= t {
-            finishedUpTo = time
+    /// `times` are the session times of the latest of `total` finishes, oldest first. Each finish not
+    /// yet taken drops a cookie by parachute once the world reaches its time. Finishes are counted
+    /// rather than compared by time, since two can share one time.
+    public func agentsFinished(_ times: [Double], total: Int) {
+        finishesTaken = max(finishesTaken, total - times.count)
+        for time in times.suffix(max(0, total - finishesTaken)) {
+            if time > t { break }
+            finishesTaken += 1
             let x = layout.dropX - side * CGFloat(drops.filter { !$0.taken }.count % 3) * 46 * u
             dropCount += 1
             drops.append(Drop(id: dropCount, x: x, t0: max(time, t), from: nil))
@@ -515,7 +527,10 @@ public final class ToonWorld {
         case .capToDog: capOnDog = true
         case .capToCat: capOnDog = false
         case .collect(let id):
-            if let i = drops.firstIndex(where: { $0.id == id }) { drops[i].taken = true }
+            if let i = drops.firstIndex(where: { $0.id == id }), !drops[i].taken {
+                drops[i].taken = true
+                fetched += 1
+            }
         }
     }
 

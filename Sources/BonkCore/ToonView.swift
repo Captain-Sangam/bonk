@@ -57,7 +57,7 @@ struct ToonRoomView: View {
 
     @MainActor
     private func step(to date: Date) -> ToonFrame {
-        world.agentsFinished(finishes.times)
+        world.agentsFinished(finishes.times, total: finishes.total)
         world.advance(to: (pinnedRenderDate ?? date).timeIntervalSinceReferenceDate - sessionStartedAt)
         return world.frame
     }

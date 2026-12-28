@@ -7,8 +7,9 @@ enum ToonChecks {
         try layouts()
         try story()
         try agentDrops()
+        try countedDrops()
         try resting()
-        print("Cat-and-mouse checks passed: the displays lie end to end along the floor with displays above and below joined at the nearer end of the main row, cage and bed on clear floor of one display (one past the main display's far edge when there is one), jar on the main display and the port on a display, every display has someone on it 15% of the time and across 60% of its width, the story starts 3 s in and loops in order with each scene 6-30 s long, everyone stays on the floor, the ball lands on the cat and the cat knocks the dog out with it, the dog breaks out and comes back in the cat's cap and the cage is shut and bolted again, the cat takes its cap back, the mouse gets away with a cookie, the cat pins the mouse and eats its cookie, the sneeze rolls the cat into the jar, a finished agent's cookie is fetched, Reduce Motion shows everyone asleep")
+        print("Cat-and-mouse checks passed: the displays lie end to end along the floor with displays above and below joined at the nearer end of the main row, cage and bed on clear floor of one display (one past the main display's far edge when there is one), jar on the main display and the port on a display, every display has someone on it 15% of the time and across 60% of its width, the story starts 3 s in and loops in order with each scene 6-30 s long, everyone stays on the floor, the ball lands on the cat and the cat knocks the dog out with it, the dog breaks out and comes back in the cat's cap and the cage is shut and bolted again, the cat takes its cap back, the mouse gets away with a cookie, the cat pins the mouse and eats its cookie, the sneeze rolls the cat into the jar, a finished agent's cookie is fetched, two agents finishing at once drop two cookies, a world rebuilt for new displays drops no cookie the mouse already fetched and drops again one it hasn't, Reduce Motion shows everyone asleep")
     }
 
     private static let arrangements: [[CGRect]] = [
@@ -178,16 +179,36 @@ enum ToonChecks {
     private static func agentDrops() throws {
         for frames in arrangements {
             let world = ToonWorld(layout: ToonLayout(screens: frames), seed: 4)
-            try step(world, until: 6) { _ in world.agentsFinished([5]) }
+            try step(world, until: 6) { _ in world.agentsFinished([5], total: 1) }
             try require(world.drops.count == 1, "A finished agent must drop one cookie")
             var fetched = false
             try step(world, until: 90) { _ in
-                world.agentsFinished([5])
+                world.agentsFinished([5], total: 1)
                 if world.drops.allSatisfy(\.taken) { fetched = true }
             }
             try require(fetched, "The mouse must fetch the dropped cookie")
             try require(world.log.contains { $0.scene == .delivery }, "The mouse must go out for it")
         }
+    }
+
+    /// Finishes are counted: two at one time drop two cookies, and a world rebuilt for new displays
+    /// starts from the old one's fetched count, so only the cookie not yet fetched drops again.
+    private static func countedDrops() throws {
+        let old = ToonWorld(layout: ToonLayout(screens: arrangements[0]), seed: 4)
+        try step(old, until: 6) { _ in old.agentsFinished([5, 5], total: 2) }
+        try require(old.drops.count == 2, "Two agents finishing at the same time must drop two cookies")
+        try step(old, until: 90) { _ in old.agentsFinished([5, 5], total: 2) }
+        try require(old.fetched == 2, "The mouse must fetch both cookies")
+        let times: [Double] = [5, 5, 90.5]
+        try step(old, until: 91) { _ in old.agentsFinished(times, total: 3) }
+        try require(old.fetched == 2 && old.drops.contains { !$0.taken }, "The third cookie must still be falling")
+
+        let new = ToonWorld(layout: ToonLayout(screens: arrangements[1]), seed: 4, fetched: old.fetched)
+        new.agentsFinished(times, total: 3)
+        new.advance(to: old.t)
+        new.agentsFinished(times, total: 3)
+        try require(new.drops.count == 1 && new.drops[0].t0 == new.t,
+                    "A rebuilt world must drop again only the cookie the mouse hasn't fetched")
     }
 
     private static func resting() throws {
