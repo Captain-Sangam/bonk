@@ -53,7 +53,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if settings.bonkMode == .agents {
+                if settings.bonkMode.showsAwayDetails {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Agent process names")
                             .font(.subheadline.weight(.semibold))
