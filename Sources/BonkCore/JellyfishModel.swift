@@ -134,12 +134,8 @@ public struct JellySea: Sendable {
         var drift: Double
         var species: Jelly.Species
         var brightness: Double
-        var id: Int
-        /// Set for the jellyfish that make their own light, with the seconds between their flashes
-        /// and where in that beat the session starts.
+        /// Set for the jellyfish that make their own light.
         var glow: Jelly.Glow?
-        var flashEvery: Double
-        var flashOffset: Double
     }
 
     /// Jellyfish per laptop-sized area (1512 x 982 points) of display.
@@ -148,9 +144,12 @@ public struct JellySea: Sendable {
     static let farShare: CGFloat = 1.5
     /// The longest tentacles or arms, in bell radii.
     static let reach: CGFloat = 3.1
-    /// The share of jellyfish that make their own light, and the seconds between their flashes.
+    /// The share of jellyfish that make their own light.
     static let glowShare: CGFloat = 0.25
-    static let flashEvery: ClosedRange<Double> = 9...22
+    /// Flashes take turns across the whole sea: each lights in half a second and fades out by
+    /// `flashLength`, then the water stays dark for a `flashGap` before the next.
+    public static let flashLength: TimeInterval = 4.4
+    public static let flashGap: ClosedRange<TimeInterval> = 6...12
 
     public let frames: [CGRect]
     public let seed: UInt64
@@ -164,6 +163,9 @@ public struct JellySea: Sendable {
     public let details: CGRect
     let lanes: [Lane]
     let farLanes: [Lane]
+    /// The lanes that make their own light, distant or near, and when each flash starts.
+    let glowing: [(far: Bool, index: Int)]
+    let flashStarts: [TimeInterval]
 
     public init(frames: [CGRect], seed: UInt64) {
         let frames = frames.isEmpty ? [CGRect(x: 0, y: 0, width: 1_512, height: 982)] : frames
@@ -212,17 +214,24 @@ public struct JellySea: Sendable {
                                     drift: Double(r(5)),
                                     species: species,
                                     brightness: far ? 0.3 + 0.08 * Double(r(2)) : 0.55 + 0.45 * Double(size),
-                                    id: index,
-                                    glow: r(7) >= Self.glowShare ? nil : r(8) < 0.6 ? .green : .blue,
-                                    flashEvery: Self.flashEvery.lowerBound
-                                        + (Self.flashEvery.upperBound - Self.flashEvery.lowerBound) * Double(r(9)),
-                                    flashOffset: Double(r(10)))
+                                    glow: r(7) >= Self.glowShare ? nil : r(8) < 0.6 ? .green : .blue)
                     if far { farLanes.append(lane) } else { lanes.append(lane) }
                 }
             }
         }
         self.lanes = lanes
         self.farLanes = farLanes
+        glowing = lanes.indices.filter { lanes[$0].glow != nil }.map { (false, $0) }
+            + farLanes.indices.filter { farLanes[$0].glow != nil }.map { (true, $0) }
+        // Five thousand flashes cover more than fourteen hours.
+        var flashStarts: [TimeInterval] = []
+        var flashAt: TimeInterval = 0
+        for n in 0..<5_000 {
+            flashAt += Self.flashGap.lowerBound + (Self.flashGap.upperBound - Self.flashGap.lowerBound) * WhalePath.unit(seed, n, 63)
+            flashStarts.append(flashAt)
+            flashAt += Self.flashLength
+        }
+        self.flashStarts = flashStarts
 
         // Each round of five plays every surprise once, in a seeded order that never repeats the
         // last one. A thousand of them cover more than twelve hours.
@@ -261,6 +270,10 @@ public struct JellySea: Sendable {
         var scene = Scene()
         var jellies = lanes.map { jelly($0, at: t) }
         var far = farLanes.map { jelly($0, at: t) }
+        if let flash = flash(at: t) {
+            let shine = WhalePath.smooth(0, 0.5, flash.age) * (1 - WhalePath.smooth(1.4, Self.flashLength, flash.age))
+            if flash.far { far[flash.index].light = shine } else { jellies[flash.index].light = shine }
+        }
         if surprises, let event = event(at: t) {
             scene.event = event
             let age = t - event.start
@@ -358,23 +371,31 @@ public struct JellySea: Sendable {
                      radius: radius, tentacleLength: length, pulse: comb ? 0 : 0.5 + 0.5 * sin(phase),
                      sway: t + lane.seed * 10, brightness: lane.brightness, tentacles: tentacles, seed: lane.seed,
                      species: lane.species, spin: lane.seed * 2 * .pi + 0.05 * t * (lane.drift < 0.5 ? 1 : -1),
-                     light: light(lane, at: t), glow: lane.glow ?? .green)
+                     glow: lane.glow ?? .green)
     }
 
-    /// How brightly a jellyfish that makes its own light shines at `t`. Each beat of its own
-    /// length, it flashes at a seeded moment in the first 60% of the beat, except for one beat in
-    /// six; a flash lights in half a second and fades out from 1.4 to 4.4 s.
-    func light(_ lane: Lane, at t: TimeInterval) -> Double {
-        guard lane.glow != nil else { return 0 }
-        let beat = t / lane.flashEvery + lane.flashOffset
-        var shine = 0.0
-        for n in [Int(beat) - 1, Int(beat)] where n >= 0 {
-            let draw = { (salt: Int) in WhalePath.unit(seed, lane.id * 100_000 + n, salt) }
-            guard draw(81) >= 1.0 / 6 else { continue }
-            let age = t - (Double(n) + 0.6 * draw(82) - lane.flashOffset) * lane.flashEvery
-            shine = max(shine, WhalePath.smooth(0, 0.5, age) * (1 - WhalePath.smooth(1.4, 4.4, age)))
+    /// The jellyfish flashing at `t`, as an index into `lanes` or `farLanes`, and the seconds since
+    /// its flash started. Each flash goes to a jellyfish that makes its own light and is on a
+    /// display when the flash starts, far enough from the details that it is not dimmed before
+    /// the flash peaks at 1.4 s. With none to pick, that flash is skipped.
+    func flash(at t: TimeInterval) -> (far: Bool, index: Int, age: TimeInterval)? {
+        var low = 0, high = flashStarts.count
+        while low < high {
+            let mid = (low + high) / 2
+            if flashStarts[mid] <= t { low = mid + 1 } else { high = mid }
         }
-        return shine
+        guard low > 0, t - flashStarts[low - 1] < Self.flashLength else { return nil }
+        let n = low - 1, start = flashStarts[n]
+        let candidates = glowing.filter { lane in
+            let j = jelly(lane.far ? farLanes[lane.index] : lanes[lane.index], at: start)
+            let bell = CGPoint(x: j.center.x, y: j.center.y + 0.4 * j.radius)
+            let margin = 1.5 * j.radius + 60 * unit
+            return frames.contains { $0.insetBy(dx: 0.05 * $0.width, dy: 0.08 * $0.height).contains(bell) }
+                && !details.insetBy(dx: -margin, dy: -margin).contains(bell)
+        }
+        guard !candidates.isEmpty else { return nil }
+        let pick = candidates[min(candidates.count - 1, Int(WhalePath.unit(seed, n, 64) * Double(candidates.count)))]
+        return (pick.far, pick.index, t - start)
     }
 
     func direction(_ event: Event, _ salt: Int) -> CGFloat {

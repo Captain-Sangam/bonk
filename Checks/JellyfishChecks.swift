@@ -8,7 +8,7 @@ enum JellyfishChecks {
         try surprisesOnScreen()
         try blooms()
         try ownLight()
-        print("Jellyfish checks passed: first surprise 25-40 s in, then every 45-80 s with no repeats and all five in each round, a jellyfish on every display at every moment and two or more 90% of the time, each surprise crosses a display, a finished agent blooms a jellyfish that grows and rises away, no surprises with motion reduced, about a quarter of the jellyfish make their own light in flashes that reach full strength, each lit 4-35% of the time and dimmed behind the clock, every flash lights the water in its colour and its neighbours catch it")
+        print("Jellyfish checks passed: first surprise 25-40 s in, then every 45-80 s with no repeats and all five in each round, a jellyfish on every display at every moment and two or more 90% of the time, each surprise crosses a display, a finished agent blooms a jellyfish that grows and rises away, no surprises with motion reduced, no more than about a quarter of the jellyfish make their own light, flashing one at a time with 6 s or more of dark water between flashes and a flash at least every 20 s on average, each reaching full strength and dimmed behind the clock, every flash lights the water in its colour and its neighbours catch it")
     }
 
     private static let arrangements: [[CGRect]] = [
@@ -111,39 +111,49 @@ enum JellyfishChecks {
     /// Each jellyfish keeps its place in the scene's lists: the near ones are sorted by their fixed
     /// radii, the distant ones keep their lane order.
     private static func ownLight() throws {
-        var glowing = 0, total = 0, caught = 0
+        var flashes = 0, flashing = 0, total = 0, caught = 0, seconds = 0.0
         for frames in arrangements {
             for seed in UInt64(1)...6 {
                 let sea = JellySea(frames: frames, seed: seed)
                 let first = sea.scene(at: 0, surprises: false)
-                let count = first.jellies.count + first.far.count
-                var lit = [Double](repeating: 0, count: count), peak = [Double](repeating: 0, count: count)
+                var ever = Set<Int>(), lit = false, peak = 0.0, darkSince = 0.0
                 for step in 0..<2_400 {
-                    let scene = sea.scene(at: Double(step) / 4, surprises: false)
-                    let shining = (scene.jellies + scene.far).filter { $0.light > 0.01 }
-                    try require(scene.lights.count == shining.count && zip(scene.lights, shining).allSatisfy { $0.glow == $1.glow },
+                    let t = Double(step) / 4
+                    let scene = sea.scene(at: t, surprises: false)
+                    let all = scene.jellies + scene.far
+                    let shining = all.indices.filter { all[$0].light > 0.01 }
+                    try require(shining.count <= 1, "Jellyfish must take turns to flash")
+                    try require(scene.lights.count == shining.count && zip(scene.lights, shining).allSatisfy { $0.glow == all[$1].glow },
                                 "Every flashing jellyfish must light the water in its own colour")
                     if scene.jellies.contains(where: { $0.caught > 0.1 }) { caught += 1 }
-                    for (i, j) in (scene.jellies + scene.far).enumerated() {
-                        if j.light > 0.5 { lit[i] += 0.25 }
-                        peak[i] = max(peak[i], j.light)
-                        if sea.details.contains(CGPoint(x: j.center.x, y: j.center.y + 0.4 * j.radius)) {
-                            try require(j.light <= 0.3 + 1e-9, "A jellyfish's light must dim behind the clock")
+                    for j in all where sea.details.contains(CGPoint(x: j.center.x, y: j.center.y + 0.4 * j.radius)) {
+                        try require(j.light <= 0.3 + 1e-9, "A jellyfish's light must dim behind the clock")
+                    }
+                    if let i = shining.first {
+                        if !lit {
+                            try require(t - darkSince >= JellySea.flashGap.lowerBound - 0.5,
+                                        "The water must stay dark 6 s or more between flashes")
+                            lit = true
+                            peak = 0
+                            flashes += 1
                         }
+                        peak = max(peak, all[i].light)
+                        ever.insert(i)
+                    } else if lit {
+                        try require(peak > 0.99, "Every flash must reach full strength")
+                        lit = false
+                        darkSince = t
                     }
                 }
-                for i in 0..<count where peak[i] > 0 {
-                    glowing += 1
-                    try require(peak[i] > 0.99, "A jellyfish's flash must reach full strength")
-                    try require(lit[i] >= 0.04 * 600 && lit[i] <= 0.35 * 600,
-                                "A jellyfish that makes light must be lit 4-35% of the time, not \(Int(lit[i])) s of 600")
-                }
-                total += count
+                flashing += ever.count
+                total += first.jellies.count + first.far.count
+                seconds += 600
             }
         }
         try require(caught > 0, "Jellyfish near a flash must catch its light")
-        let share = Double(glowing) / Double(total)
-        try require(share > 0.15 && share < 0.35, "About a quarter of the jellyfish must make their own light, not \(Int(100 * share))%")
+        try require(seconds / Double(flashes) <= 20, "A flash must come every 20 s or less on average, not every \(Int(seconds) / flashes) s")
+        let share = Double(flashing) / Double(total)
+        try require(share < 0.35, "No more than about a quarter of the jellyfish may make their own light, not \(Int(100 * share))%")
     }
 
     private static func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
